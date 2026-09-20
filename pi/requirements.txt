@@ -1,0 +1,5 @@
+ai-edge-litert
+numpy
+opencv-python
+pyserial
+

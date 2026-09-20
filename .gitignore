@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Secrets and machine-specific configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local databases, logs, caches and generated test data
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+benchmark_results/
+ai_hand_presence_usb_review/
+
+# Training artifacts and datasets are not part of the V1 runtime release
+datasets/
+dataset/
+runs/
+weights/
+
+# Archives and OS/editor files
+*.zip
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
