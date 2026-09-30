@@ -9,8 +9,9 @@
 - Input size used by the V1 runner: 416 × 416
 - Runtime: LiteRT (`ai-edge-litert`)
 - Product mapping: `../ai_10products_mapping.json`
-- Deployment threshold used in the reference command: `0.85`
-- Stable frames used in the reference command: `1`
+- V2 full-cart ADD threshold: `0.90` across three stable camera-0 samples
+- V2 rim-camera REMOVE threshold: `0.80`; at least two hand-held detections on the outward passage
+- The V1 `0.85`/one-frame values apply only to the legacy V1 runner
 
 The model recognizes the trained product classes and a hand class. A class name is not itself a barcode: the backend catalog and mapping file resolve an AI class to an active product SKU.
 
@@ -28,4 +29,3 @@ Indoor research prototype with a fixed overhead USB camera and controlled cart r
 ## Reproducibility record still required
 
 Before publishing the research release, add the training dataset version, split policy, class counts, augmentation settings, training framework version, evaluation metrics and model conversion command. Do not upload private/raw datasets unless their license and consent allow it.
-

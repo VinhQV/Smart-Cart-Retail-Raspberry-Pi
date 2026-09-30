@@ -14,6 +14,7 @@ venv/
 !.env.example
 *.pem
 *.key
+pi/hx711_calibration.json
 
 # Local databases, logs, caches and generated test data
 data/
@@ -36,4 +37,3 @@ weights/
 Thumbs.db
 .idea/
 .vscode/
-

@@ -1,124 +1,70 @@
-# Smart Cart Retail – Raspberry Pi (Version 1)
+# SmartCart V2: hai camera + ToF + GM65
 
-Version 1 of an AIoT smart retail cart prototype. A Raspberry Pi performs product detection locally with a TensorFlow Lite model, a GM65 barcode scanner confirms product removal, and a FastAPI backend stores the authoritative cart state in PostgreSQL or SQLite.
+Ban thu nghiem tich hop tu V1. Camera 0 nhin toan gio bang `best_4.tflite`; camera 2 nhin mep gio bang `best_taycamvat.tflite`. Camera 2 **khong nhin thay ben trong gio**, nen khong duoc dung rieng de ket luan ADD/REMOVE. VL53L0X chay lien tuc; hai camera lay hinh lien tuc vao bo dem. Khi khong co su kien ToF, ca hai model deu khong suy luan. Camera 0 chay AI tren 3 frame truoc va 3 frame sau de so sanh so luong; camera 2 chay AI tren frame quanh cac canh ToF. Sau phim `r`, AI tam nghi 0.8 giay de luu toan bo frame CAM2, roi moi phan tich clip va theo doi toi da 5 FPS. Backend V1 van giu quyen quyet dinh cuoi cung qua `/api/v1/cart/decisions`; frontend hien co tiep tuc doc cart/session tu backend.
 
-## V1 behavior
+## Logic giao dich
 
-- **Add:** Edge AI detects a newly introduced product and sends an `add` decision to the backend.
-- **Remove:** Every valid GM65 scan is treated as a remove request. The backend only subtracts the product if it is already present in the current cart.
-- **State:** The backend is the source of truth. The Pi restores the cart from the active session after a restart.
-- **UI:** `--show-ai` displays product boxes, confidence and cart quantity on the Pi.
+| Truong hop | Dieu kien tu dong | Neu thieu chung cu |
+|---|---|---|
+| ADD | ToF co su kien; CAM0 thay mot lop moi +1 on dinh qua 3 frame voi nguong >=0.90; so luong truoc do khop backend va lop co 1 barcode. Neu mon cu bi che khuat, backend giu nguyen so luong da xac nhan; CAM2 can thay mon moi it nhat 1 frame de chap nhan ADD hon hop +1/-1 | Neu CAM0 khong on dinh, CAM2 thay lop khac gan tay, hoac mon cu chua co trong backend thi khong tu them |
+| REMOVE | Nhan `r` truoc hoac trong su kien ToF (gia lap can giam); camera 2 thay dung mot loai san pham >=2 frame, co it nhat 1 frame gan tay, nguong >=0.80. Mot luot ToF du khi CAM0 sau cho thay so luong mon do giam dung 1 so voi CAM0 truoc, hoac so voi gio backend neu CAM0 truoc khong on dinh. Backend phai dang co mon do | Neu CAM0 sau van thay du so luong mon do, khong tu xoa sau mot luot ToF. Neu CAM0 khong doc duoc sau, giu luong hai luot ToF/GM65 de doi soat |
+| Nhieu san pham, mau thuan, backend tu choi | Khong ghi cart | Bao canh bao, sau do tiep tuc nhan su kien moi |
 
-```mermaid
-flowchart LR
-    Camera[USB camera] --> Pi[Pi + TFLite inference]
-    Pi -->|AI add event| API[FastAPI backend]
-    GM65[GM65 scanner] -->|barcode remove event| Pi
-    API --> DB[(PostgreSQL / SQLite)]
-    API --> Web[Web frontend]
-    API -. optional telemetry .-> TB[ThingsBoard]
-```
+`r` **khong phai** du lieu HX711; payload khong gui `delta_weight_g`. Khi lap can that, phai thay `r` bang su kien can am duoc loc nhieu va hieu chuan. Camera 2 khong xac dinh chieu vat di qua bang vi tri anh. Barcode `sua TH` duy nhat la `8935217400454`.
 
-## Repository layout
+Trong ban thu nghiem, neu CAM0 truoc khong on dinh, CAM0 sau co the doi chieu voi so luong gio backend de xac nhan dung 1 mon giam. Neu CAM0 sau cung khong doc duoc, REMOVE co the duoc chap nhan dua tren `r` gia lap can giam + 2 luot ToF + CAM2 thay san pham di ra. Phim `r` khong phai chung cu can that; khong su dung ket qua nay nhu xac minh chong gian lan khi chua lap HX711. Neu CAM0 on dinh nhung ghi nhan tang san pham hoac giam mot lop khac, giao dich REMOVE bi chan.
 
-```text
-backend/   FastAPI API, database schema and cart transaction logic
-pi/        Raspberry Pi runtime, detector, presence engine and tests
-pi/models/ Frozen V1 TFLite model, checksum and model documentation
-scripts/   Repeatable startup and verification scripts
-docs/      Architecture, deployment and test notes
-```
+Neu backend da co mot san pham x1 nhung CAM0 doc `truoc: trong`, `sau: x1`, Pi **khong gui ADD**: so luong sau su kien da bang backend x1. Quet GM65 cung khong duoc bien truong hop nay thanh ADD vi barcode chi xac nhan danh tinh, khong chung minh co them don vi thu hai. Log/cua so hien `already in cart x1`. Truoc khi thu mot gio vat ly moi, tao session moi va don gio cu de backend va camera cung bat dau o x0. Frontend can doc cung session active va cart tu backend.
 
-## Hardware used by the reference prototype
+## Cai dat tren Pi
 
-- Raspberry Pi running 64-bit Raspberry Pi OS
-- Logitech Brio 100 USB camera
-- GM65 barcode scanner in USB serial mode
-- Windows/Linux backend host with PostgreSQL (SQLite is available for local development)
-
-## 1. Start the backend
-
-PowerShell on the backend computer:
-
-```powershell
-cd backend
-Copy-Item .env.example .env
-# Edit .env and set your own PostgreSQL password.
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8000
-```
-
-Verify: open `http://127.0.0.1:8000/health` and expect HTTP 200. API documentation is at `http://127.0.0.1:8000/docs`.
-
-## 2. Prepare the Raspberry Pi
+Dung Python 3.11/3.12 phu hop voi ban `ai-edge-litert` tren Pi. Cai backend V1 theo huong dan V1. Tren Pi:
 
 ```bash
-git clone https://github.com/VinhQV/Smart-Cart-Retail-Raspberry-Pi.git
-cd Smart-Cart-Retail-Raspberry-Pi/pi
-python3 -m venv .venv --system-site-packages
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+cd release_tof_dual_v2/pi
+python3 -m venv --system-site-packages .venv
+. .venv/bin/activate
+pip install -r requirements.txt
 python verify_release.py
 ```
 
-List stable device paths before starting:
+Neu dung CSI camera 2, cai `python3-picamera2` qua apt cua Raspberry Pi OS va chay voi `GATE_CSI=1`. Kiem tra ten thiet bi on dinh bang `ls -l /dev/v4l/by-id/ /dev/serial/by-id/` (CSI khong can V4L2). Kiem tra VL53L0X tren bus I2C va cap nguon truoc khi chay. Cac tham so ToF/camera phai hieu chuan tren gio that.
 
 ```bash
-ls -l /dev/serial/by-id/
-ls -l /dev/v4l/by-id/
+export BACKEND_URL=http://127.0.0.1:8000
+export CART_CAMERA=/dev/v4l/by-id/CAMERA_0-video-index0
+export GATE_CAMERA=/dev/v4l/by-id/CAMERA_2-video-index0
+export GM65_PORT=/dev/serial/by-id/GM65
+export PYTHON_BIN="$PWD/.venv/bin/python"
+../scripts/run_pi_v2.sh --show-ai
 ```
 
-Run V1 using the helper script:
+Thay cac duong dan mau bang duong dan thiet bi that. Neu camera 2 CSI: `export GATE_CSI=1` va bo qua `GATE_CAMERA`. Phim `s` in cart, `r` gia lap can giam cho REMOVE hien tai hoac su kien ke tiep (hieu luc 20 giay neu bam truoc), `q` thoat. Khi bam `r`, ung vien CAM2 truoc do bi xoa; hai camera tiep tuc chay, AI nghi it nhat `--remove-capture-seconds` (mac dinh 0.8 giay), cho ToF CLEAR va gioi han boi `--remove-capture-max-seconds` (mac dinh 2 giay). Sau do AI phan tich toan bo clip, chon frame san pham gan tay tot nhat co frame lan can xac nhan, va doi chieu CAM0 truoc/sau cung gio backend truoc khi REMOVE. Su kien khong timeout trong luc phan tich clip. FPS capture phu thuoc driver; `--status-log` va dong `CAM2 r CLIP` do toc do thuc te. Giao dien frontend hien co can co active session truoc khi Pi khoi dong.
+
+`--show-ai` mo hai cua so. Moi cua so hien video truc tiep va FPS capture ben trai; ben phai la frame **AI SNAPSHOT** cua su kien ToF gan nhat, co bounding box, nhan va diem tin cay. Snapshot co tuoi anh de tranh hieu nham la box theo doi truc tiep. Ket qua `LAST CONFIRMED: ADD/REMOVE` chi doi sau khi backend chap nhan; GM65 duoc ghi ro nguon. Khi khong co su kien ToF, AI khong chay va khong co box moi. Log `STATUS` 5 giay mac dinh tat; them `--status-log` chi khi can chan doan.
+
+## Trang thai va gioi han
+
+- FPS tren cua so la FPS **capture**, khong phai FPS suy luan; preview gioi han 15 lan ve moi giay de tranh them tai. Neu bat `--status-log`, `AI0/AI2 /s` la tan suat suy luan thuc te. Muc tieu la phan hoi theo su kien nhanh, khong khang dinh AI 60 FPS. Camera USB da kiem tra chi cong bo 30 FPS.
+- Dong `EVENT <id> | ToF ENTER/CLEAR` chi bao co vat qua cam bien. Log `CAM2` hien ung vien AI, `CAM0` hien so luong truoc/sau va thay doi. Chi dong `XAC NHAN | DA THEM/DA XOA` sau phan hoi backend moi la giao dich da hoan tat. Neu khong du chung cu, log `CHUA XAC NHAN` hoac `KET THUC ... gio khong doi`.
+- Cac frame cua ca hai camera duoc giu khi AI dang ban. Model camera 0 khong chay dinh ky khi gio dung yen; no chi doc mau anh truoc/sau ToF. Khi `r` duoc bam, bo thu hinh luu tat ca frame CAM2 trong cua so capture, sau do AI moi chay tren clip; moi canh ToF cung giu toi da 10 frame burst (`--remove-burst-frames`). Hai model chay tuan tu tren CPU de tranh tranh chap bo nho/tai nguyen. Can benchmark tren Pi that truoc khi tang so frame trong burst, thread va do phan giai.
+- Mat backend thi dung giao dich moi; 1 giao dich chua co phan hoi duoc luu SQLite va gui lai cung `client_event_id`. Ban nay chua ho tro mua hang offline khi mat Wi-Fi.
+- Khong con `REVIEW HOLD`: neu bang chung mau thuan, Pi bao canh bao va khong sua gio, sau do tiep tuc nhan su kien moi. Backend pending khi mat mang van duoc luu SQLite va cho phan hoi truoc khi xu ly giao dich tiep theo.
+- Camera 0 lay toi da 3 mau "sau" cach nhau khi lan dau chua thay thay doi, nham tranh ket luan qua som luc tay/vat chua nam yen. Neu camera 2 thay san pham du so frame va gan tay nhung camera 0 khong thay doi, Pi bao canh bao.
+- Neu USB camera tra ve `No such device`, Pi tam dung giao dich, huy su kien ToF dang do, va thu mo lai camera moi giay. Sau khi co lai frame, cho bo dem am 1.1 giay roi moi nhan su kien moi; can thu lai thao tac dang do. Dung duong dan `/dev/v4l/by-id/...-video-index0` cho camera 2 de tranh `/dev/video2` doi so sau khi cam lai. Neu camera van mat, kiem tra cap USB, nguon va `dmesg -T | tail -n 50` tren Pi.
+- Bo khoa review co the de sot san pham neu camera 0 nhan dien sai. Ma frontend review/checkout khong nam trong repository nay; can them UI doi soat va chan checkout khi co canh bao truoc khi su dung thuong mai.
+- Vung nhin camera 0 co the bi che, vat giong nhau/chong len nhau co the lam sai so luong. Neu AI khong chac chan, dung GM65/nhan vien; khong suy dien can that tu phim `r`.
+
+## Kiem thu
 
 ```bash
-cd ../
-chmod +x scripts/run_pi_v1.sh
-export BACKEND_URL="http://192.168.1.36:8000"
-export GM65_PORT="/dev/serial/by-id/YOUR_GM65_DEVICE"
-export CAMERA_PATH="/dev/v4l/by-id/YOUR_CAMERA-video-index0"
-./scripts/run_pi_v1.sh
+python -m unittest discover -s pi -p 'test_fusion_*.py' -v
+python pi/verify_release.py
 ```
 
-For an ngrok deployment, replace `BACKEND_URL` with the current HTTPS tunnel address. Do not commit temporary ngrok URLs or credentials.
+Neu log idle cho thay camera 0 thap hon 30 FPS, dung chuong trinh V2 roi chay
+`python pi/probe_dual_camera_fps.py --cam0 /dev/video0 --cam2 /dev/video2`.
+Tool do tung camera va ca hai camera cung luc khi khong co AI hay cua so GUI;
+dong khoi dong in fourcc thuc te (vi du `MJPG` hoac `YUYV`).
 
-## Model
-
-The V1 runtime model is `pi/models/best_4.tflite` (about 10 MB). Its SHA-256 checksum is recorded in `pi/models/SHA256SUMS`. The barcode-to-class contract is stored in `pi/ai_10products_mapping.json`.
-
-This file is below GitHub's 100 MiB Git-object limit and can be versioned normally. If later models or datasets become substantially larger, publish them with Git LFS or GitHub Releases instead of adding training datasets to this repository.
-
-## Tests
-
-Run code-level tests without hardware:
-
-```bash
-cd pi
-python -m unittest -v test_online_presence.py
-```
-
-Run the reproducible V1 benchmark after the full system is online:
-
-```bash
-python benchmark_v1.py --help
-```
-
-See `pi/BENCHMARK_V1.md` and `docs/TESTING.md`. Hardware-in-the-loop validation on the target Pi is required before tagging a release.
-
-## Security and reproducibility
-
-- Never commit `.env`, PostgreSQL passwords, ThingsBoard tokens, local databases or private keys.
-- Use `.env.example` as a template only.
-- Verify the model checksum after copying it from the tested Raspberry Pi.
-- Freeze the exact tested package versions on the Pi with `python -m pip freeze > requirements-lock-pi.txt` before the final research release.
-- This repository contains runtime code and the inference model, not private datasets or raw customer imagery.
-
-## Current V1 scope
-
-V1 is a research prototype for 10 trained product classes plus the hand class. Recognition accuracy depends on the camera position, lighting, occlusion and whether the backend catalog contains one unambiguous active SKU for each AI class. See `docs/KNOWN_LIMITATIONS.md`.
-
-## License
-
-No open-source license has been selected yet. Until a license is added, copyright remains with the repository owner and GitHub users do not automatically receive permission to reuse the code or model.
-
+Sau do thu tren Pi voi tung san pham: ADD, tay rong vao roi cam vat ra, cam 2 vat, che camera, quet sai barcode, mat backend ngay sau khi backend commit, va doi session. Xem them `docs/V2_EVENT_FLOW.md`.

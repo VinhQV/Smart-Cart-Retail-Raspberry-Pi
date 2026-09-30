@@ -2,4 +2,5 @@ ai-edge-litert
 numpy
 opencv-python
 pyserial
-
+adafruit-blinka
+adafruit-circuitpython-vl53l0x

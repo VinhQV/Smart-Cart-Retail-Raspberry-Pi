@@ -642,11 +642,11 @@ class Database:
                     elif abs(abs(delta_weight_g) - expected) > tolerance:
                         reasons.append("weight_out_of_tolerance")
 
-                if delta_weight_g is not None:
-                    if action == "add" and delta_weight_g <= 0:
-                        reasons.append("weight_direction_mismatch")
-                    if action == "remove" and delta_weight_g >= 0:
-                        reasons.append("weight_direction_mismatch")
+            if delta_weight_g is not None:
+                if action == "add" and delta_weight_g <= 0:
+                    reasons.append("weight_direction_mismatch")
+                if action == "remove" and delta_weight_g >= 0:
+                    reasons.append("weight_direction_mismatch")
 
             current_quantity = 0
             if product is not None:
