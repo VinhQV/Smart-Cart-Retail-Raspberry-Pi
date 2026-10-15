@@ -1,31 +1,45 @@
-# V1 model card
+# Model V2
 
-## Purpose
+## Model V3 Final hiện tại, 2026-10-14
 
-`best_4.tflite` is the frozen TensorFlow Lite inference model used by Smart Cart Retail Raspberry Pi Version 1. Inference runs locally on the Raspberry Pi; product decisions are then sent to the backend.
+- Mặc định V3: `gate_v3_final_320.tflite`, từ `best.pt` người dùng gửi
+  trong `v3_final_yolo11n_320_bundle.zip`; YOLO11n, Ultralytics 8.4.177.
+- Checkpoint SHA256: `1be12cd83266122a2106ef2b94936736a55fbe96597fc9a9c0629f93f5089bc4`.
+- Model SHA256: `23ac8cfbf80a9e20388ed590849a8969a066d3dd868ea8e06cf2339d780f7fa8`.
+- LiteRT FP32 input `[1,3,320,320]`, output `[1,10,2100]`, một interpreter
+  dùng chung hai camera. Nhãn và ID giữ đúng như model Poca cũ bên dưới.
+- Đã allocate/invoke ở Linux WSL và Windows; so đầu ra với checkpoint
+  trên 8 ảnh ghi thật, sai lệch confidence tối đa khoảng 0,00000453.
+- Lượt Poca #11 ghi trước đây nhận đúng từ ảnh gốc với score khoảng 0,93,
+  không cần thêm invoke ROI. Đây không phải benchmark Pi hay tỷ lệ giao dịch đúng.
+- Validation người dùng gửi: P 0,967; R 0,913; mAP50 0,958;
+  mAP50–95 0,849 trên 881 ảnh. Không có toàn bộ test dataset trong gói này.
+- Hướng dẫn: `docs/V3_FINAL_MODEL_20261014.md`. Model cũ giữ riêng để đối chiếu.
 
-## Contract
+## Model thử V3 offline, 2026-10-12
 
-- Input size used by the V1 runner: 416 × 416
-- Runtime: LiteRT (`ai-edge-litert`)
-- Product mapping: `../ai_10products_mapping.json`
-- V2 full-cart ADD threshold: `0.90` across three stable camera-0 samples
-- V2 rim-camera REMOVE threshold: `0.80`; at least two hand-held detections on the outward passage
-- The V1 `0.85`/one-frame values apply only to the legacy V1 runner
+- `gate_v3_5products_320.tflite`: người dùng gửi từ Roboflow
+  `taycamvat_poca_v3`, version 1, YOLO11n export Ultralytics 8.4.175.
+- SHA256: `f2c99550cfd3a97f755028fcfd9011da1c7996341eb54b546758c2c6cf519ecf`.
+- Input float32 NCHW `[1,3,320,320]`; output float32 `[1,10,2100]`.
+- Nhãn theo metadata: `BIMBIMPOCA, CAFEG7, giay uot, sua Vina, sua dac, tay`.
+- Allocate/invoke CPU LiteRT Windows thành công. Chưa đo tốc độ hoặc
+  xác minh nhận diện trên hai camera thật của Pi. Ngưỡng cân/AI giữ nguyên.
+- V3 đọc tập con nhãn; file này không dùng cho engine V2 cố định 11 nhãn.
+- Chi tiết triển khai: `docs/V3_5PRODUCTS_320.md` ở thư mục gốc dự án.
 
-The model recognizes the trained product classes and a hand class. A class name is not itself a barcode: the backend catalog and mapping file resolve an AI class to an active product SKU.
+## Hai model V2 giữ để đối chiếu
 
-## Intended use
+- CAM0: best_4.tflite.
+- CAM2 dang chon: gate_v5_candidate.tflite (co tren Pi, chua co trong workspace Windows).
+- best_taycamvat.tflite: model CAM2 giu lai de doi chieu theo yeu cau truoc.
+- best_dual_side.tflite cua ban thu nghiem da bo; khong doi model/ngưỡng V2 khi don.
 
-Indoor research prototype with a fixed overhead USB camera and controlled cart region. It is not intended for safety-critical use, biometric identification or unsupervised commercial deployment.
+Model raw YOLO detect, class order theo ../product_labels.py (10 SKU + tay).
+Mapping barcode o ../ai_10products_mapping.json. CAM0 xac nhan 0.90, CAM2 0.80,
+nhung confidence khong phai dieu kien duy nhat: core can can, thoi gian, tay,
+nhat quan qua frame va doi chieu backend. Xem ../../docs/LUU_DO_FIRMWARE_V2.md.
 
-## Known limitations
-
-- Accuracy can fall under occlusion, glare, motion blur or major lighting changes.
-- Two active barcodes mapped to one AI class can make AI-only add ambiguous.
-- A visual detection does not guarantee an add if the backend rejects the event or the network is unavailable.
-- The model was validated for the V1 catalog only; unseen packaging requires new data and evaluation.
-
-## Reproducibility record still required
-
-Before publishing the research release, add the training dataset version, split policy, class counts, augmentation settings, training framework version, evaluation metrics and model conversion command. Do not upload private/raw datasets unless their license and consent allow it.
+SHA256SUMS ghim hash cua hai model co san. Export/model moi can doi chieu
+metadata va ghi hash tin cay; tool verify_release khong tu coi hash moi la duoc phe duyet.
+Khong co so lieu dataset/evaluation du de khang dinh chinh xac 100%.

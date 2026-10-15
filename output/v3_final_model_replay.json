@@ -1,0 +1,66 @@
+{
+  "model_sha256": "23ac8cfbf80a9e20388ed590849a8969a066d3dd868ea8e06cf2339d780f7fa8",
+  "frame": "cart_4501.jpg",
+  "original": [
+    {
+      "label": "BIMBIMPOCA",
+      "score": 0.9252017736434937,
+      "box": [
+        251.0,
+        225.0,
+        385.0,
+        252.0
+      ]
+    },
+    {
+      "label": "tay",
+      "score": 0.9218140840530396,
+      "box": [
+        416.0,
+        1.0,
+        222.0,
+        307.0
+      ]
+    }
+  ],
+  "refined": [
+    {
+      "label": "BIMBIMPOCA",
+      "score": 0.9252017736434937,
+      "box": [
+        251.0,
+        225.0,
+        385.0,
+        252.0
+      ]
+    },
+    {
+      "label": "tay",
+      "score": 0.9218140840530396,
+      "box": [
+        416.0,
+        1.0,
+        222.0,
+        307.0
+      ]
+    }
+  ],
+  "original_result": {
+    "confirmed": true,
+    "status": "KẾT QUẢ #1 | LẤY RA: BIMBIMPOCA | -38.2 g | AI 0.93 | bằng chứng 1 ảnh | ENTER→kết quả 2.25s",
+    "actions": {
+      "add": 0,
+      "remove": 1
+    }
+  },
+  "refined_result": {
+    "confirmed": true,
+    "status": "KẾT QUẢ #1 | LẤY RA: BIMBIMPOCA | -38.2 g | AI 0.93 | bằng chứng 1 ảnh | ENTER→kết quả 2.25s",
+    "actions": {
+      "add": 0,
+      "remove": 1
+    }
+  },
+  "roi_invokes": 0,
+  "limitation": "Frozen recorded pixels and weight history; virtual decision time, not live Pi accuracy/latency."
+}

@@ -1,0 +1,117 @@
+{
+  "root": "E:\\SmartRetailCart_RaspberryPi\\release_tof_dual_v2",
+  "backup": "C:\\Users\\vinhv\\.codex\\visualizations\\2026\\09\\26\\01a0dddd-a2ab-7e70-b67f-a85ef6413b11\\smartcart-before-v2-cleanup-20261006.zip",
+  "delete": [
+    "pi/ai_first_engine.py",
+    "pi/ai_only_dual_engine.py",
+    "pi/ai_only_presence_engine.py",
+    "pi/benchmark_dual_side_model.py",
+    "pi/benchmark_v1.py",
+    "pi/benchmark_v1_plan.csv",
+    "pi/BENCHMARK_V1.md",
+    "pi/detect_10products_image.py",
+    "pi/dual_camera.py",
+    "pi/dual_side_core.py",
+    "pi/dual_side_vision.py",
+    "pi/gm65_ai_backend_offline_v2.py",
+    "pi/gm65_ai_hand_flow.py",
+    "pi/gm65_ai_presence_online.py",
+    "pi/gm65_backend.py",
+    "pi/gm65_tof_dual_side_online.py",
+    "pi/model_backend.py",
+    "pi/product_detector_offline.py",
+    "pi/online_presence.py",
+    "pi/REMOVE_FLOW.md",
+    "pi/run_dual_side_3tof.sh",
+    "pi/stream_one_camera.py",
+    "pi/stream_one_camera_tof.py",
+    "pi/tof_i2c_binary.py",
+    "pi/usb_camera.py",
+    "pi/test_dual_side.py",
+    "pi/test_online_presence.py",
+    "pi/models/best_dual_side.tflite",
+    "docs/ARCHITECTURE.md",
+    "docs/DUAL_SIDE_TRIAL.md",
+    "docs/V2_EVENT_FLOW.md",
+    "scripts/run_pi_v1.sh",
+    "scripts/run_pi_v2.sh",
+    "pi/SmartRetailCart_RaspberryPi"
+  ],
+  "move": [
+    {
+      "source": "pi/test_auto_remove.py",
+      "destination": "tests/test_auto_remove.py"
+    },
+    {
+      "source": "pi/test_event_basket.py",
+      "destination": "tests/test_event_basket.py"
+    },
+    {
+      "source": "pi/test_event_messages.py",
+      "destination": "tests/test_event_messages.py"
+    },
+    {
+      "source": "pi/test_fusion_backend.py",
+      "destination": "tests/test_fusion_backend.py"
+    },
+    {
+      "source": "pi/test_fusion_core.py",
+      "destination": "tests/test_fusion_core.py"
+    },
+    {
+      "source": "pi/test_fusion_hardware.py",
+      "destination": "tests/test_fusion_hardware.py"
+    },
+    {
+      "source": "pi/test_fusion_preview.py",
+      "destination": "tests/test_fusion_preview.py"
+    },
+    {
+      "source": "pi/test_gate_buffer.py",
+      "destination": "tests/test_gate_buffer.py"
+    },
+    {
+      "source": "pi/test_gm65_lock.py",
+      "destination": "tests/test_gm65_lock.py"
+    },
+    {
+      "source": "pi/test_gm65_placement.py",
+      "destination": "tests/test_gm65_placement.py"
+    },
+    {
+      "source": "pi/test_gm65_runner.py",
+      "destination": "tests/test_gm65_runner.py"
+    },
+    {
+      "source": "pi/test_weight_fusion.py",
+      "destination": "tests/test_weight_fusion.py"
+    },
+    {
+      "source": "pi/benchmark_add_inference.py",
+      "destination": "tools/benchmark_add_inference.py"
+    },
+    {
+      "source": "pi/probe_dual_camera_fps.py",
+      "destination": "tools/probe_dual_camera_fps.py"
+    },
+    {
+      "source": "pi/tof_i2c_three.py",
+      "destination": "tools/tof_i2c_three.py"
+    },
+    {
+      "source": "pi/verify_release.py",
+      "destination": "tools/verify_release.py"
+    },
+    {
+      "source": "pi/TOI_UU_V2_EDGE_AI.md",
+      "destination": "docs/TOI_UU_V2_EDGE_AI.md"
+    }
+  ],
+  "source_map": {
+    "gm65_ai_backend_offline_v2": "gm65_scanner",
+    "gm65_ai_hand_flow": "product_labels",
+    "product_detector_offline": "cart_detector",
+    "model_backend": "gate_detector",
+    "detect_10products_image": "image_utils"
+  }
+}

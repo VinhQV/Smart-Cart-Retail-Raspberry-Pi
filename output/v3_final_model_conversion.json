@@ -1,0 +1,34 @@
+{
+  "checkpoint": "/mnt/e/SmartRetailCart_RaspberryPi/release_tof_dual_v2/output/training/v3_final_yolo11n_320_20261014/weights/best.pt",
+  "checkpoint_sha256": "1be12cd83266122a2106ef2b94936736a55fbe96597fc9a9c0629f93f5089bc4",
+  "model": "/mnt/e/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/models/gate_v3_final_320.tflite",
+  "model_sha256": "23ac8cfbf80a9e20388ed590849a8969a066d3dd868ea8e06cf2339d780f7fa8",
+  "class_names": [
+    "BIMBIMPOCA",
+    "CAFEG7",
+    "giay uot",
+    "sua Vina",
+    "sua dac",
+    "tay"
+  ],
+  "input_shape": [
+    1,
+    3,
+    320,
+    320
+  ],
+  "output_shape": [
+    1,
+    10,
+    2100
+  ],
+  "input_dtype": "<class 'numpy.float32'>",
+  "output_dtype": "<class 'numpy.float32'>",
+  "zero_invoke_finite": true,
+  "ultralytics": "8.4.177",
+  "torch": "2.11.0+cpu",
+  "python": "3.12.3",
+  "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "export_seconds": 33.20227014999999,
+  "limitation": "Conversion and CPU invoke only; not a Pi latency or real-cart accuracy measurement."
+}

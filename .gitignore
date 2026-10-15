@@ -37,3 +37,12 @@ weights/
 Thumbs.db
 .idea/
 .vscode/
+.test-deps/
+.test-tmp/
+.model-export/
+
+# Local publication and document build workspaces
+.github-v3-publish/
+.smartcart-slide-build/
+.tmp_test/
+backups/

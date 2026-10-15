@@ -1,0 +1,7 @@
+{
+  "zero_offset": -400000,
+  "calibration_factor": -200.0,
+  "dt_pin": 23,
+  "sck_pin": 24,
+  "test_fixture_only": true
+}

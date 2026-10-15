@@ -1,0 +1,161 @@
+<div id="smartcart-firmware-flow">
+  <div class="viz-controls">
+    <label class="form-label" for="smartcart-flow-select">Lưu đồ
+      <select id="smartcart-flow-select" class="form-select"></select>
+    </label>
+  </div>
+  <h3 id="smartcart-flow-title"></h3>
+  <svg class="firmware-diagram" role="img" aria-labelledby="smartcart-flow-svgtitle smartcart-flow-svgdesc"></svg>
+  <span class="text-small" id="smartcart-flow-measure" aria-hidden="true" hidden>Mẫu chữ</span>
+  <span class="sr-only" id="smartcart-flow-accessible" aria-live="polite"></span>
+</div>
+<style>
+  #smartcart-firmware-flow .firmware-diagram { display:block; width:100%; overflow:visible; font:inherit; }
+  #smartcart-firmware-flow .flow-box { fill:var(--background); stroke:var(--border); stroke-width:1.2; }
+  #smartcart-firmware-flow .flow-decision { fill:var(--muted); stroke:var(--border); stroke-width:1.2; }
+  #smartcart-firmware-flow .flow-terminal { fill:var(--muted); stroke:var(--border); stroke-width:1.2; }
+  #smartcart-firmware-flow .flow-edge { fill:none; stroke:var(--muted-foreground); stroke-width:1.2; }
+  #smartcart-firmware-flow .flow-arrow { fill:var(--muted-foreground); }
+  #smartcart-firmware-flow text { fill:var(--foreground); font-family:inherit; font-weight:400; }
+  #smartcart-firmware-flow .flow-step { font-weight:500; }
+</style>
+<script>
+(() => {
+  const diagrams = __FLOWCHART_DATA__;
+  const root = document.getElementById('smartcart-firmware-flow');
+  const select = root.querySelector('select');
+  const svg = root.querySelector('svg');
+  const heading = root.querySelector('h3');
+  const accessible = root.querySelector('#smartcart-flow-accessible');
+  const ns = 'http://www.w3.org/2000/svg';
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  let current = 'overall';
+  diagrams.forEach(d => {
+    const option = document.createElement('option');
+    option.value = d.key;
+    option.textContent = d.title;
+    select.appendChild(option);
+  });
+  function element(tag, attrs, text) {
+    const item = document.createElementNS(ns, tag);
+    Object.entries(attrs || {}).forEach(([key, value]) => item.setAttribute(key, value));
+    if (text !== undefined) item.textContent = text;
+    return item;
+  }
+  function wrap(text, maxWidth, font) {
+    context.font = font;
+    const lines = [];
+    let line = '';
+    for (const word of text.split(/\s+/)) {
+      const candidate = line ? line + ' ' + word : word;
+      if (line && context.measureText(candidate).width > maxWidth) {
+        lines.push(line); line = word;
+      } else line = candidate;
+      // Split long Python identifiers at a real width, keeping visible characters.
+      while (context.measureText(line).width > maxWidth && line.length > 1) {
+        let cut = line.length - 1;
+        while (cut > 1 && context.measureText(line.slice(0, cut)).width > maxWidth) cut--;
+        lines.push(line.slice(0, cut)); line = line.slice(cut);
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+  function draw() {
+    const d = diagrams.find(item => item.key === current) || diagrams[0];
+    select.value = d.key;
+    heading.textContent = d.title;
+    const width = Math.max(240, root.getBoundingClientRect().width);
+    const body = getComputedStyle(root);
+    const fontSize = parseFloat(body.fontSize) || 14;
+    const font = `${fontSize}px ${body.fontFamily}`;
+    const smallStyle = getComputedStyle(root.querySelector('#smartcart-flow-measure'));
+    const smallSize = parseFloat(smallStyle.fontSize) || 12;
+    const smallFont = `${smallSize}px ${body.fontFamily}`;
+    const gap = fontSize * 2.1;
+    const boxWidth = Math.min(440, width - 78);
+    const left = (width - boxWidth) / 2;
+    const lineHeight = fontSize * 1.45;
+    const smallHeight = smallSize * 1.5;
+    const index = new Map(d.nodes.map((n, i) => [n.id, i + 1]));
+    const outgoing = id => d.edges.filter(e => e[0] === id);
+    let cursor = 12;
+    const layout = d.nodes.map((node, i) => {
+      const lines = wrap(`${i + 1}. ${node.label}`, boxWidth - 30, font);
+      const edges = outgoing(node.id);
+      const outcomes = edges.length > 1 || edges.some(e => e[2])
+        ? edges.map(e => `${e[2] || 'Tiếp'} → ${index.get(e[1])}`).join(' · ') : '';
+      const branches = outcomes ? wrap(outcomes, boxWidth - 30, smallFont) : [];
+      const height = 26 + lines.length * lineHeight + (branches.length ? 10 + branches.length * smallHeight : 0);
+      const row = { ...node, y:cursor, height, lines, branches };
+      cursor += height + gap;
+      return row;
+    });
+    const map = new Map(layout.map(n => [n.id, n]));
+    svg.replaceChildren();
+    svg.setAttribute('viewBox', `0 0 ${width} ${cursor}`);
+    svg.setAttribute('height', cursor);
+    svg.appendChild(element('title', {id:'smartcart-flow-svgtitle'}, d.title));
+    svg.appendChild(element('desc', {id:'smartcart-flow-svgdesc'},
+      d.nodes.map((n, i) => `${i+1}: ${n.label}. ${outgoing(n.id).map(e=>`${e[2] || 'Tiếp'} đến ${index.get(e[1])}`).join('; ')}`).join(' ')));
+    const defs = element('defs');
+    const marker = element('marker', {id:'smartcart-flow-arrow', viewBox:'0 0 8 8', refX:7, refY:4,
+      markerWidth:6, markerHeight:6, orient:'auto-start-reverse'});
+    marker.appendChild(element('path', {d:'M 0 0 L 8 4 L 0 8 Z', class:'flow-arrow'}));
+    defs.appendChild(marker); svg.appendChild(defs);
+    d.edges.forEach(([from, to], i) => {
+      const a = map.get(from), b = map.get(to);
+      const direct = index.get(to) === index.get(from) + 1;
+      let path;
+      if (direct) {
+        const x = width / 2;
+        path = `M ${x} ${a.y+a.height} L ${x} ${b.y-3}`;
+      } else {
+        const backward = index.get(to) <= index.get(from);
+        const x = backward ? left : left+boxWidth;
+        const rail = backward ? left - 14 - (i%3)*7 : left+boxWidth+14+(i%3)*7;
+        const ya = a.y+a.height*0.65, yb = b.y+b.height*0.35;
+        path = `M ${x} ${ya} L ${rail} ${ya} L ${rail} ${yb} L ${x} ${yb}`;
+      }
+      svg.appendChild(element('path', {d:path, class:'flow-edge', 'marker-end':'url(#smartcart-flow-arrow)'}));
+    });
+    layout.forEach(node => {
+      const cls = node.shape==='decision' ? 'flow-decision' : node.shape==='terminal' ? 'flow-terminal' : 'flow-box';
+      if (node.shape==='decision') {
+        const bevel=14, x=left, y=node.y, w=boxWidth, h=node.height;
+        svg.appendChild(element('path', {d:`M ${x+bevel} ${y} H ${x+w-bevel} L ${x+w} ${y+bevel} V ${y+h-bevel} L ${x+w-bevel} ${y+h} H ${x+bevel} L ${x} ${y+h-bevel} V ${y+bevel} Z`, class:cls}));
+      } else {
+        svg.appendChild(element('rect', {x:left,y:node.y,width:boxWidth,height:node.height,
+          rx:node.shape==='terminal'?20:3,class:cls}));
+      }
+      let y = node.y + 16 + lineHeight * 0.7;
+      node.lines.forEach((line,i) => {
+        svg.appendChild(element('text', {x:width/2,y,'text-anchor':'middle',class:i===0?'flow-step':''},line));
+        y += lineHeight;
+      });
+      if(node.branches.length) y += 7;
+      node.branches.forEach(line => {
+        svg.appendChild(element('text', {x:width/2,y,'text-anchor':'middle',class:'text-small'},line));
+        y += smallHeight;
+      });
+    });
+    accessible.textContent = d.title;
+  }
+  function applyState(state) {
+    const key = state?.modelContent?.diagram;
+    if (diagrams.some(d => d.key === key)) current = key;
+    draw();
+  }
+  select.addEventListener('change', () => {
+    current=select.value; draw();
+    const save=window.openai?.setWidgetState;
+    if(save) Promise.resolve(window.openai.setWidgetState({modelContent:{diagram:current},privateContent:null})).catch(()=>{});
+  });
+  window.addEventListener('openai:set_globals', event => {
+    if(event.detail?.globals?.widgetState) applyState(event.detail.globals.widgetState);
+  });
+  new ResizeObserver(draw).observe(root);
+  applyState(window.openai?.widgetState);
+})();
+</script>

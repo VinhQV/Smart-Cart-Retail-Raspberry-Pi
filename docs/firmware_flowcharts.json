@@ -1,0 +1,3325 @@
+[
+  {
+    "key": "overall",
+    "title": "Toàn hệ thống V2 hiện tại",
+    "file": "pi/gm65_tof_dual_online_v2.py",
+    "purpose": "ToF mở cửa sổ giao dịch; cân xác định hướng; AI xác định món; backend xác nhận giỏ.",
+    "nodes": [
+      {
+        "id": "idle",
+        "label": "IDLE: đọc cảm biến và giữ buffer",
+        "shape": "terminal"
+      },
+      {
+        "id": "enter",
+        "label": "3 ToF: bất kỳ cảm biến < 500 mm, đủ 2 mẫu? ",
+        "shape": "decision"
+      },
+      {
+        "id": "freeze",
+        "label": "RAW ENTER: chốt cân BEFORE, ảnh CAM0 và giỏ backend",
+        "shape": "process"
+      },
+      {
+        "id": "observe",
+        "label": "CAM2: tay + sản phẩm trong passage; lưu bằng chứng",
+        "shape": "process"
+      },
+      {
+        "id": "clear",
+        "label": "Cả 3 ngoài vùng, đủ 5 mẫu: CLEAR",
+        "shape": "process"
+      },
+      {
+        "id": "weight",
+        "label": "Cân AFTER ổn định: hướng tăng / giảm / không đổi",
+        "shape": "process"
+      },
+      {
+        "id": "evidence",
+        "label": "FusionCoordinator: AI đủ, đúng hướng và khớp cân SQL?",
+        "shape": "decision"
+      },
+      {
+        "id": "gm65",
+        "label": "Thiếu/lệch: khóa GM65 → quét → kiểm vị trí và cân SQL",
+        "shape": "process"
+      },
+      {
+        "id": "session",
+        "label": "Kiểm tra session frontend trước POST",
+        "shape": "process"
+      },
+      {
+        "id": "post",
+        "label": "SQLite pending → POST quyết định → backend trả giỏ",
+        "shape": "process"
+      },
+      {
+        "id": "ui",
+        "label": "Accepted: cập nhật giỏ; frontend đọc giỏ cùng session",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "idle",
+        "enter",
+        ""
+      ],
+      [
+        "enter",
+        "idle",
+        "Không"
+      ],
+      [
+        "enter",
+        "freeze",
+        "Có"
+      ],
+      [
+        "freeze",
+        "observe",
+        ""
+      ],
+      [
+        "observe",
+        "clear",
+        ""
+      ],
+      [
+        "clear",
+        "weight",
+        ""
+      ],
+      [
+        "weight",
+        "evidence",
+        "±10 g"
+      ],
+      [
+        "weight",
+        "idle",
+        "Không đổi / lỗi"
+      ],
+      [
+        "evidence",
+        "session",
+        "Đủ"
+      ],
+      [
+        "evidence",
+        "gm65",
+        "Thiếu"
+      ],
+      [
+        "gm65",
+        "session",
+        "Đã kiểm tra"
+      ],
+      [
+        "session",
+        "post",
+        "Đúng phiên"
+      ],
+      [
+        "post",
+        "ui",
+        "Accepted"
+      ],
+      [
+        "ui",
+        "idle",
+        "ToF clear"
+      ]
+    ],
+    "refs": [
+      "main",
+      "FusionCoordinator.tick"
+    ],
+    "notes": [
+      "Lưu đồ này thể hiện đường giao dịch chính; các nhánh lỗi, mâu thuẫn và retry được tách ở lưu đồ từng phần.",
+      "Cân không nhận dạng SKU. Tăng từ 10 g là hướng ADD, giảm từ 10 g là hướng REMOVE; AI/GM65 xác định danh tính, cân chuẩn SQL kiểm lại một món.",
+      "Camera thấy vật không đồng nghĩa giỏ đã thay đổi. Backend là nơi xác nhận số lượng.",
+      "Frontend không nằm trong mã nguồn này. Sơ đồ frontend đọc API là ranh giới tích hợp, không khẳng định đã có SSE/WebSocket."
+    ],
+    "source_refs": [
+      "[main](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:1013)",
+      "[FusionCoordinator.tick](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_core.py:661)"
+    ]
+  },
+  {
+    "key": "states",
+    "title": "Máy trạng thái giao dịch",
+    "file": "pi/fusion_core.py",
+    "purpose": "CartEvent là struct lưu toàn bộ bằng chứng và trạng thái của một lần thao tác.",
+    "nodes": [
+      {
+        "id": "idle",
+        "label": "Không có event: IDLE",
+        "shape": "terminal"
+      },
+      {
+        "id": "observe",
+        "label": "observing: thu ToF, cân, CAM0, CAM2",
+        "shape": "process"
+      },
+      {
+        "id": "scan",
+        "label": "pending_scan: khóa, chờ mã hợp lệ vô thời hạn",
+        "shape": "process"
+      },
+      {
+        "id": "place",
+        "label": "await_scan_placement: chờ cân và ToF xác nhận sau quét",
+        "shape": "process"
+      },
+      {
+        "id": "back",
+        "label": "await_backend: có Decision, chờ kết quả backend",
+        "shape": "process"
+      },
+      {
+        "id": "end",
+        "label": "Kết thúc event; GM65 hold chỉ mở khi ToF CLEAR",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "idle",
+        "observe",
+        "ENTER"
+      ],
+      [
+        "observe",
+        "back",
+        "AI + cân SQL đủ"
+      ],
+      [
+        "observe",
+        "scan",
+        "Cần GM65"
+      ],
+      [
+        "scan",
+        "place",
+        "Mã hợp lệ"
+      ],
+      [
+        "place",
+        "back",
+        "Vị trí + cân SQL đúng"
+      ],
+      [
+        "place",
+        "scan",
+        "Cân SQL sai/thiếu"
+      ],
+      [
+        "back",
+        "place",
+        "Cần kiểm lại"
+      ],
+      [
+        "back",
+        "end",
+        "Accepted / rejected"
+      ],
+      [
+        "observe",
+        "end",
+        "Không đổi / mâu thuẫn"
+      ],
+      [
+        "scan",
+        "end",
+        "Phiên đổi"
+      ],
+      [
+        "place",
+        "end",
+        "Phiên đổi"
+      ],
+      [
+        "end",
+        "idle",
+        "Sẵn sàng"
+      ]
+    ],
+    "refs": [
+      "CartEvent",
+      "ScanHold",
+      "FusionCoordinator.scan_locked",
+      "FusionCoordinator.scan",
+      "FusionCoordinator.scan_placement_confirmed",
+      "FusionCoordinator.reset_for_session"
+    ],
+    "notes": [
+      "pending_scan không tự hết hạn sau 15 giây. Policy.scan_seconds=15 chỉ giới hạn tuổi barcode quét sớm.",
+      "Khóa logic: không tạo giao dịch AI mới; camera, cân, ToF và theo dõi phiên vẫn hoạt động.",
+      "Đổi session hủy event CHƯA gửi. Payload đã nằm trong pending store phải xử lý đúng phiên gốc."
+    ],
+    "source_refs": [
+      "[CartEvent](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_core.py:159)",
+      "[ScanHold](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_core.py:201)",
+      "[FusionCoordinator.scan_locked](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_core.py:303)",
+      "[FusionCoordinator.scan](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_core.py:880)",
+      "[FusionCoordinator.scan_placement_confirmed](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_core.py:919)",
+      "[FusionCoordinator.reset_for_session](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_core.py:977)"
+    ]
+  },
+  {
+    "key": "startup",
+    "title": "File chính: khởi tạo",
+    "file": "pi/gm65_tof_dual_online_v2.py",
+    "purpose": "main() lắp các module thành hệ thống chạy thực tế.",
+    "nodes": [
+      {
+        "id": "n0",
+        "label": "arguments(): đọc CLI, tạo Policy",
+        "shape": "process"
+      },
+      {
+        "id": "n1",
+        "label": "BackendClient.connect(): session, catalog, cart, pending cũ",
+        "shape": "process"
+      },
+      {
+        "id": "n2",
+        "label": "HX711Worker: bắt đầu đọc cân nền",
+        "shape": "process"
+      },
+      {
+        "id": "n3",
+        "label": "ProductDetector CAM0 + LiteRTDetector CAM2: kiểm metadata",
+        "shape": "process"
+      },
+      {
+        "id": "n4",
+        "label": "CameraWorker × 2: bắt đầu đọc ảnh nền",
+        "shape": "process"
+      },
+      {
+        "id": "n5",
+        "label": "Chờ 1,1 s để đủ pre-buffer; kiểm camera và cân",
+        "shape": "process"
+      },
+      {
+        "id": "n6",
+        "label": "ToFWorker: 3 XSHUT, đổi địa chỉ I2C, RangeGate",
+        "shape": "process"
+      },
+      {
+        "id": "n7",
+        "label": "BurstCollector: chốt RAW ENTER, giữ clip và hàng đợi",
+        "shape": "process"
+      },
+      {
+        "id": "n8",
+        "label": "Scanner + PreviewState + các executor",
+        "shape": "process"
+      },
+      {
+        "id": "n9",
+        "label": "Vào vòng lặp main; ExitStack đóng tài nguyên khi thoát",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "n0",
+        "n1",
+        ""
+      ],
+      [
+        "n1",
+        "n2",
+        ""
+      ],
+      [
+        "n2",
+        "n3",
+        ""
+      ],
+      [
+        "n3",
+        "n4",
+        ""
+      ],
+      [
+        "n4",
+        "n5",
+        ""
+      ],
+      [
+        "n5",
+        "n6",
+        ""
+      ],
+      [
+        "n6",
+        "n7",
+        ""
+      ],
+      [
+        "n7",
+        "n8",
+        ""
+      ],
+      [
+        "n8",
+        "n9",
+        ""
+      ]
+    ],
+    "refs": [
+      "arguments",
+      "main"
+    ],
+    "notes": [
+      "Mỗi model có một interpreter riêng. CAM0 có thể chạy trong worker trong lúc CAM2 chạy ở main.",
+      "Không gọi đồng thời invoke() trên cùng một interpreter.",
+      "Ctrl+C sau kết nối: complete phiên active → tạo/kiểm giỏ mới trống → tắt GM65; q giữ phiên.",
+      "Đọc phần main sau khi đã hiểu fusion_core.py và fusion_weight.py; đây là file điều phối dài nhất."
+    ],
+    "source_refs": [
+      "[arguments](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:51)",
+      "[main](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:1013)"
+    ]
+  },
+  {
+    "key": "loop",
+    "title": "File chính: vòng lặp điều phối",
+    "file": "pi/gm65_tof_dual_online_v2.py",
+    "purpose": "Main đọc kết quả từ worker, đưa bằng chứng vào core và gửi Decision ở một chỗ chung.",
+    "nodes": [
+      {
+        "id": "poll",
+        "label": "Retry pending + xử lý kết quả poll session",
+        "shape": "process"
+      },
+      {
+        "id": "input",
+        "label": "Đọc phím, GM65; kiểm ScanPlacementGuard",
+        "shape": "process"
+      },
+      {
+        "id": "ready",
+        "label": "Đã có ready_decision?",
+        "shape": "decision"
+      },
+      {
+        "id": "send",
+        "label": "Kiểm session → kiểm lại cân GM65 / ADD nhanh → submit",
+        "shape": "process"
+      },
+      {
+        "id": "hold",
+        "label": "Đang GM65 hold / backend pending?",
+        "shape": "decision"
+      },
+      {
+        "id": "pause",
+        "label": "Hiển thị trạng thái; bỏ burst lúc khóa; tiếp tục đọc cảm biến",
+        "shape": "process"
+      },
+      {
+        "id": "frames",
+        "label": "Kiểm camera và warmup; xử lý burst ENTER / CLEAR",
+        "shape": "process"
+      },
+      {
+        "id": "prepare",
+        "label": "CAM2 live/clip; HX711 AFTER ổn định",
+        "shape": "process"
+      },
+      {
+        "id": "fast",
+        "label": "ADD nhanh: 1 BEFORE + 1 AFTER + 1 CAM2 + SQL đủ?",
+        "shape": "decision"
+      },
+      {
+        "id": "ai",
+        "label": "Fallback: CAM0 nhiều frame + CAM2 burst",
+        "shape": "process"
+      },
+      {
+        "id": "recover",
+        "label": "Yếu bằng chứng: phục hồi từ buffer trong ngân sách",
+        "shape": "process"
+      },
+      {
+        "id": "tick",
+        "label": "coordinator.tick(): Decision hoặc notice",
+        "shape": "process"
+      },
+      {
+        "id": "preview",
+        "label": "Log latency; PreviewState.show(); lặp lại",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "poll",
+        "input",
+        ""
+      ],
+      [
+        "input",
+        "ready",
+        ""
+      ],
+      [
+        "ready",
+        "send",
+        "Có"
+      ],
+      [
+        "ready",
+        "hold",
+        "Không"
+      ],
+      [
+        "send",
+        "hold",
+        ""
+      ],
+      [
+        "hold",
+        "pause",
+        "Có"
+      ],
+      [
+        "pause",
+        "poll",
+        "Lặp"
+      ],
+      [
+        "hold",
+        "frames",
+        "Không"
+      ],
+      [
+        "frames",
+        "prepare",
+        "Camera tốt"
+      ],
+      [
+        "frames",
+        "poll",
+        "Lỗi / warmup"
+      ],
+      [
+        "prepare",
+        "fast",
+        ""
+      ],
+      [
+        "fast",
+        "ready",
+        "Đủ: ready_decision"
+      ],
+      [
+        "fast",
+        "ai",
+        "Không đủ / REMOVE"
+      ],
+      [
+        "ai",
+        "recover",
+        ""
+      ],
+      [
+        "recover",
+        "tick",
+        ""
+      ],
+      [
+        "tick",
+        "preview",
+        ""
+      ],
+      [
+        "preview",
+        "poll",
+        "Lặp"
+      ]
+    ],
+    "refs": [
+      "main",
+      "attempt_fast_add",
+      "adaptive_gate_reason",
+      "apply_gate_buffer"
+    ],
+    "notes": [
+      "Lưu đồ gom các block theo chức năng; main còn kiểm trạng thái/future ở nhiều vị trí để tránh dùng kết quả cũ.",
+      "Thread capture vẫn đọc khi AI hoặc HTTP bận. HTTP preflight và POST vẫn có thể làm main chờ mạng.",
+      "Kết quả CAM0 gắn event_id và CLEAR tương ứng; không lấy future của event cũ cho event mới."
+    ],
+    "source_refs": [
+      "[main](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:1013)",
+      "[attempt_fast_add](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:472)",
+      "[adaptive_gate_reason](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:851)",
+      "[apply_gate_buffer](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:953)"
+    ]
+  },
+  {
+    "key": "fast-add",
+    "title": "ADD nhanh: hai camera và cân SQL",
+    "file": "pi/gm65_tof_dual_online_v2.py",
+    "purpose": "Thử trước worker 3+3 frame; vẫn gửi Decision qua bước kiểm phiên chung.",
+    "nodes": [
+      {
+        "id": "start",
+        "label": "Một passage, CLEAR, cân ADD ổn định và chưa thử nhanh",
+        "shape": "process"
+      },
+      {
+        "id": "gate",
+        "label": "Tìm tối đa 3 ứng viên CAM2; dừng khi một frame đủ",
+        "shape": "process"
+      },
+      {
+        "id": "cart",
+        "label": "Song song: một CAM0 BEFORE + một AFTER; chờ cả hai model xong",
+        "shape": "process"
+      },
+      {
+        "id": "fresh",
+        "label": "Sau AI: ToF/camera/cân còn hợp lệ?",
+        "shape": "decision"
+      },
+      {
+        "id": "match",
+        "label": "Đúng một +1 SKU, inventory khóa khớp, cân SQL khớp?",
+        "shape": "decision"
+      },
+      {
+        "id": "ready",
+        "label": "Decision fusion: await_backend",
+        "shape": "process"
+      },
+      {
+        "id": "preflight",
+        "label": "GET session frontend; kiểm lại ToF/camera/cân SQL",
+        "shape": "process"
+      },
+      {
+        "id": "send",
+        "label": "POST chung → accepted mới đổi giỏ",
+        "shape": "terminal"
+      },
+      {
+        "id": "fallback",
+        "label": "Dùng buffer nhiều frame hiện tại",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "start",
+        "gate",
+        ""
+      ],
+      [
+        "gate",
+        "cart",
+        "Đủ"
+      ],
+      [
+        "gate",
+        "fallback",
+        "Yếu"
+      ],
+      [
+        "cart",
+        "fresh",
+        ""
+      ],
+      [
+        "fresh",
+        "match",
+        "Có"
+      ],
+      [
+        "fresh",
+        "fallback",
+        "Không"
+      ],
+      [
+        "match",
+        "ready",
+        "Đủ"
+      ],
+      [
+        "match",
+        "fallback",
+        "Thiếu / xung đột"
+      ],
+      [
+        "ready",
+        "preflight",
+        ""
+      ],
+      [
+        "preflight",
+        "send",
+        "Đúng phiên + phần cứng hợp lệ"
+      ],
+      [
+        "preflight",
+        "fallback",
+        "Trạng thái vật lý đổi"
+      ]
+    ],
+    "refs": [
+      "attempt_fast_add",
+      "sample_fast_cart_views",
+      "sample_single_cart_view",
+      "select_fast_gate_packets",
+      "single_gate_observation",
+      "FusionCoordinator.fast_add_observation"
+    ],
+    "notes": [
+      "Mặc định hai CAM0 và tối đa ba CAM2, tìm gate trong 1,25 s mềm; CAM0 và CAM2 chạy song song. Một CAM2 đủ thì dừng tìm.",
+      "ADD lấy edge buffer -0,35 s trước raw ENTER đến +0,45 s sau confirmed CLEAR, sau ảnh BEFORE; REMOVE vẫn theo raw CLEAR riêng.",
+      "BEFORE không được coi là empty nếu chưa có ảnh; SKU cũ có trong backend phải thấy đủ số lượng trước và sau tăng đúng một.",
+      "Đổi phiên hủy Decision chưa gửi, không chuyển sang giỏ phiên mới. Kết quả yếu dùng fallback, tái dùng detections cùng frame.",
+      "Không giảm ngưỡng 0,90/0,80. --no-fast-add dùng để đối chiếu tốc độ trên Pi."
+    ],
+    "source_refs": [
+      "[attempt_fast_add](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:472)",
+      "[sample_fast_cart_views](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:466)",
+      "[sample_single_cart_view](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:369)",
+      "[select_fast_gate_packets](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:417)",
+      "[single_gate_observation](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:409)",
+      "[FusionCoordinator.fast_add_observation](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_core.py:231)"
+    ]
+  },
+  {
+    "key": "core",
+    "title": "fusion_core.py: quyết định ADD / REMOVE",
+    "file": "pi/fusion_core.py",
+    "purpose": "Core thuần logic: không đọc GPIO, không infer, không gọi HTTP.",
+    "nodes": [
+      {
+        "id": "tick",
+        "label": "tick(now): kiểm event và state",
+        "shape": "process"
+      },
+      {
+        "id": "weight",
+        "label": "Đã có hướng cân hợp lệ?",
+        "shape": "decision"
+      },
+      {
+        "id": "wait",
+        "label": "Chờ cân; quá hạn: weight_unavailable, kết thúc",
+        "shape": "process"
+      },
+      {
+        "id": "direction",
+        "label": "Hướng ADD hay REMOVE?",
+        "shape": "decision"
+      },
+      {
+        "id": "remove",
+        "label": "REMOVE: CAM2 outward gần RAW CLEAR + tay + SKU trong giỏ khóa",
+        "shape": "process"
+      },
+      {
+        "id": "add",
+        "label": "ADD: CAM0 tăng đúng 1 món; đối chiếu backend / che khuất",
+        "shape": "process"
+      },
+      {
+        "id": "fallback",
+        "label": "CAM0 yếu: cân ADD + bằng chứng CAM2; hoặc CAM2 + CAM0 POST",
+        "shape": "process"
+      },
+      {
+        "id": "resolve",
+        "label": "_resolve(): một barcode, đủ AI và khớp cân SQL?",
+        "shape": "decision"
+      },
+      {
+        "id": "decision",
+        "label": "Decision → await_backend",
+        "shape": "terminal"
+      },
+      {
+        "id": "scan",
+        "label": "Thiếu danh tính / cân SQL lệch: pending_scan → GM65",
+        "shape": "terminal"
+      },
+      {
+        "id": "warn",
+        "label": "Mâu thuẫn / nhiều món: notice; giỏ không đổi",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "tick",
+        "weight",
+        "observing"
+      ],
+      [
+        "weight",
+        "wait",
+        "Chưa"
+      ],
+      [
+        "weight",
+        "direction",
+        "Có"
+      ],
+      [
+        "direction",
+        "remove",
+        "Giảm"
+      ],
+      [
+        "direction",
+        "add",
+        "Tăng"
+      ],
+      [
+        "direction",
+        "warn",
+        "Không đổi"
+      ],
+      [
+        "remove",
+        "resolve",
+        "Danh tính đủ"
+      ],
+      [
+        "remove",
+        "scan",
+        "Không rõ"
+      ],
+      [
+        "add",
+        "resolve",
+        "Một +1"
+      ],
+      [
+        "add",
+        "fallback",
+        "CAM0 yếu"
+      ],
+      [
+        "add",
+        "warn",
+        "Mâu thuẫn"
+      ],
+      [
+        "fallback",
+        "resolve",
+        "Đủ"
+      ],
+      [
+        "fallback",
+        "scan",
+        "Thiếu"
+      ],
+      [
+        "resolve",
+        "decision",
+        "Có"
+      ],
+      [
+        "resolve",
+        "scan",
+        "Không"
+      ]
+    ],
+    "refs": [
+      "FusionCoordinator.tick",
+      "FusionCoordinator._resolve",
+      "basket_changes",
+      "FusionCoordinator._occluded_add",
+      "FusionCoordinator.add_without_baseline_label"
+    ],
+    "notes": [
+      "Đường chuẩn ADD: BEFORE/AFTER đồng thuận, +1 một loại, confidence CAM0 ≥0,90, hướng cân ADD và số lượng phù hợp giỏ backend.",
+      "REMOVE không bắt buộc CAM0 thấy số lượng giảm: vật bị che có thể không thấy ở cả hai ảnh. Cần bằng chứng cầm vật đi ra và barcode có trong giỏ khóa.",
+      "CAM2-only ADD có điều kiện riêng: confidence ≥0,80, đủ hit, tay đi cùng qua ≥2 frame hoặc một frame với confidence ≥0,95; không mơ hồ.",
+      "BEFORE mất ổn định: nhánh CAM2+POST cần cùng một label qua ít nhất 2 frame khác nhau có tay, POST ≥0,90 và số lượng label bằng backend+1.",
+      "Vật cũ bị che không tự biến thành REMOVE. _occluded_add kiểm SKU cũ đã khóa và bằng chứng CAM2 hoặc vùng che qua nhiều frame.",
+      "Một Decision hiện tại thay đổi một đơn vị. Cùng lúc +2 hoặc nhiều SKU có thể vào multiple_or_conflicting_items; cân không suy ra số lượng từng SKU.",
+      "Các nhánh cảnh báo mâu thuẫn có thể kết thúc event và giữ giỏ cũ; không phải mọi lỗi đều chuyển sang GM65."
+    ],
+    "source_refs": [
+      "[FusionCoordinator.tick](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_core.py:661)",
+      "[FusionCoordinator._resolve](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_core.py:579)",
+      "[basket_changes](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_core.py:64)",
+      "[FusionCoordinator._occluded_add](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_core.py:499)",
+      "[FusionCoordinator.add_without_baseline_label](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_core.py:463)"
+    ]
+  },
+  {
+    "key": "gm65",
+    "title": "GM65: khóa → quét → cân → backend",
+    "file": "pi/fusion_weight.py",
+    "purpose": "Barcode xác minh danh tính; ScanPlacementGuard xác minh thao tác vật lý sau quét.",
+    "nodes": [
+      {
+        "id": "lock",
+        "label": "pending_scan: lưu AFTER; khóa giao dịch; gửi anomaly true ở worker",
+        "shape": "process"
+      },
+      {
+        "id": "scan",
+        "label": "Scanner đọc được barcode hợp lệ?",
+        "shape": "decision"
+      },
+      {
+        "id": "place",
+        "label": "await_scan_placement: giữ barcode, chưa POST",
+        "shape": "process"
+      },
+      {
+        "id": "action",
+        "label": "Giao dịch ADD hay REMOVE?",
+        "shape": "decision"
+      },
+      {
+        "id": "lift",
+        "label": "ADD: đã thấy nhấc ra ≥10 g, 2 mẫu cách ≥50 ms?",
+        "shape": "decision"
+      },
+      {
+        "id": "keep",
+        "label": "REMOVE: món giữ ngoài; cân ở mốc đã giảm",
+        "shape": "process"
+      },
+      {
+        "id": "stable",
+        "label": "Sau quét: cân ổn định, ToF CLEAR, trong ±10 g mốc khóa?",
+        "shape": "decision"
+      },
+      {
+        "id": "net",
+        "label": "Hướng so BEFORE đúng ≥10 g và khớp cân SKU SQL?",
+        "shape": "decision"
+      },
+      {
+        "id": "session",
+        "label": "Kiểm session; sau GET kiểm lại vị trí/cân",
+        "shape": "process"
+      },
+      {
+        "id": "post",
+        "label": "submit(): lưu pending, POST; chờ accepted / rejected",
+        "shape": "process"
+      },
+      {
+        "id": "unlock",
+        "label": "Backend accepted + ToF CLEAR: mở lại; gửi anomaly false",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "lock",
+        "scan",
+        ""
+      ],
+      [
+        "scan",
+        "scan",
+        "Sai / chưa có"
+      ],
+      [
+        "scan",
+        "place",
+        "Có"
+      ],
+      [
+        "place",
+        "action",
+        ""
+      ],
+      [
+        "action",
+        "lift",
+        "ADD"
+      ],
+      [
+        "action",
+        "keep",
+        "REMOVE"
+      ],
+      [
+        "lift",
+        "lift",
+        "Chưa"
+      ],
+      [
+        "lift",
+        "stable",
+        "Có, đặt lại"
+      ],
+      [
+        "keep",
+        "stable",
+        ""
+      ],
+      [
+        "stable",
+        "stable",
+        "Chưa"
+      ],
+      [
+        "stable",
+        "net",
+        "Đúng"
+      ],
+      [
+        "net",
+        "stable",
+        "Sai"
+      ],
+      [
+        "net",
+        "session",
+        "Đúng"
+      ],
+      [
+        "session",
+        "stable",
+        "Cân đã đổi"
+      ],
+      [
+        "session",
+        "post",
+        "Vẫn đúng"
+      ],
+      [
+        "post",
+        "unlock",
+        "accepted"
+      ],
+      [
+        "post",
+        "scan",
+        "rejected: vẫn khóa"
+      ]
+    ],
+    "refs": [
+      "ScanPlacementGuard.check"
+    ],
+    "notes": [
+      "ADD phải có bằng chứng lấy ra để quét rồi đặt lại; chỉ quét một barcode khi món vẫn trong giỏ chưa đủ để mở khóa.",
+      "Mốc ưu tiên là AFTER ổn định của giao dịch ban đầu. Nếu khách đã lấy món ra trước khi kiểm guard, không dùng cân đang thấp làm mốc mới.",
+      "Mẫu xác nhận phải sau scan_at, mới ≤0,20 s, ≥5 mẫu trải ≥0,35 s và spread ≤5 g. Biên ±10 g được chấp nhận.",
+      "Không có timeout chờ khách. Barcode sai/không thuộc catalog, REMOVE món không trong giỏ: vẫn khóa.",
+      "API anomaly đồng bộ popup ở worker riêng; backend từ chối GM65 vẫn giữ khóa. Quét mã đơn thuần không tắt popup.",
+      "Mất mạng: giữ khóa và retry. Đổi phiên frontend trước POST: hủy giao dịch chưa gửi, không chuyển món sang phiên khác.",
+      "GM65 không tự đồng bộ toàn bộ vật đang có trong giỏ. Chỉ xử lý event đang được yêu cầu quét."
+    ],
+    "source_refs": [
+      "[ScanPlacementGuard.check](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_weight.py:92)"
+    ]
+  },
+  {
+    "key": "session",
+    "title": "Đồng bộ phiên frontend",
+    "file": "pi/fusion_backend.py",
+    "purpose": "Pi theo active session của backend/ frontend; Pi không tự tạo phiên mới.",
+    "nodes": [
+      {
+        "id": "get",
+        "label": "GET /sessions/active: poll nền mỗi 1 s",
+        "shape": "process"
+      },
+      {
+        "id": "pending",
+        "label": "Đang có payload SQLite chưa rõ kết quả?",
+        "shape": "decision"
+      },
+      {
+        "id": "old",
+        "label": "Retry payload với client_event_id và session gốc",
+        "shape": "process"
+      },
+      {
+        "id": "change",
+        "label": "Active session có đổi?",
+        "shape": "decision"
+      },
+      {
+        "id": "reset",
+        "label": "connect(): lấy catalog + cart; hủy event chưa gửi, reset buffer",
+        "shape": "process"
+      },
+      {
+        "id": "clear",
+        "label": "Chờ ToF clear; bỏ dữ liệu trước mốc resume",
+        "shape": "process"
+      },
+      {
+        "id": "ready",
+        "label": "Decision mới: require_frontend_session() ngay trước POST",
+        "shape": "process"
+      },
+      {
+        "id": "same",
+        "label": "Còn đúng session của Decision?",
+        "shape": "decision"
+      },
+      {
+        "id": "post",
+        "label": "POST đúng phiên; phản hồi thay giỏ local",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "get",
+        "pending",
+        ""
+      ],
+      [
+        "pending",
+        "old",
+        "Có"
+      ],
+      [
+        "old",
+        "get",
+        "Xử lý xong"
+      ],
+      [
+        "pending",
+        "change",
+        "Không"
+      ],
+      [
+        "change",
+        "reset",
+        "Có"
+      ],
+      [
+        "reset",
+        "clear",
+        ""
+      ],
+      [
+        "clear",
+        "ready",
+        "Sẵn sàng"
+      ],
+      [
+        "change",
+        "ready",
+        "Không"
+      ],
+      [
+        "ready",
+        "same",
+        ""
+      ],
+      [
+        "same",
+        "reset",
+        "Đổi"
+      ],
+      [
+        "same",
+        "post",
+        "Đúng"
+      ]
+    ],
+    "refs": [
+      "BackendClient.connect",
+      "BackendClient.require_frontend_session",
+      "BackendClient.poll_session"
+    ],
+    "notes": [
+      "Cấu hình mặc định của run_v2_3tof.sh theo active session. --session-id là chế độ cố định riêng, không phải mặc định.",
+      "Payload đã gửi nhưng chưa rõ kết quả được retry nguyên phiên và event_id; không đổi session_id cho nó.",
+      "Sau preflight mới, bỏ kết quả poll cũ để nó không kéo Pi ngược về phiên trước.",
+      "GET session rồi POST chưa phải thao tác nguyên tử. Backend triển khai thực tế vẫn cần quy tắc phiên phù hợp; mã frontend/ngrok đang chạy không được kiểm thử trong tài liệu này."
+    ],
+    "source_refs": [
+      "[BackendClient.connect](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:303)",
+      "[BackendClient.require_frontend_session](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:354)",
+      "[BackendClient.poll_session](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:409)"
+    ]
+  },
+  {
+    "key": "runner",
+    "title": "run_v2_3tof.sh: điểm bắt đầu",
+    "file": "pi/run_v2_3tof.sh",
+    "purpose": "Script đặt cấu hình thiết bị rồi chạy đúng main V2.",
+    "nodes": [
+      {
+        "id": "n0",
+        "label": "Nhận BACKEND_URL; thiếu đối số thì thoát",
+        "shape": "process"
+      },
+      {
+        "id": "n1",
+        "label": "cd vào thư mục pi; source virtualenv smartcart-litert",
+        "shape": "process"
+      },
+      {
+        "id": "n2",
+        "label": "Chọn Brio CAM0 + Jieli CAM2 + cổng USBKey GM65",
+        "shape": "process"
+      },
+      {
+        "id": "n3",
+        "label": "CAM0 best_4.tflite; CAM2 gate_v5_candidate.tflite",
+        "shape": "process"
+      },
+      {
+        "id": "n4",
+        "label": "3 ToF: BCM17 / 27 / 22; <500 mm; 2 ENTER / 5 CLEAR",
+        "shape": "process"
+      },
+      {
+        "id": "n5",
+        "label": "HX711 calibration; CAM0 conf 0,90; CAM2 conf 0,80",
+        "shape": "process"
+      },
+      {
+        "id": "n6",
+        "label": "exec python -u gm65_tof_dual_online_v2.py; nối option bổ sung",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "n0",
+        "n1",
+        ""
+      ],
+      [
+        "n1",
+        "n2",
+        ""
+      ],
+      [
+        "n2",
+        "n3",
+        ""
+      ],
+      [
+        "n3",
+        "n4",
+        ""
+      ],
+      [
+        "n4",
+        "n5",
+        ""
+      ],
+      [
+        "n5",
+        "n6",
+        ""
+      ]
+    ],
+    "refs": [],
+    "notes": [
+      "640×480@30 là cấu hình yêu cầu; FPS thật phụ thuộc driver/camera. Capture FPS không phải inference FPS.",
+      "Runner dual-side là bản thử nghiệm khác, không chạy trong lưu đồ V2 này."
+    ],
+    "source_refs": []
+  },
+  {
+    "key": "camera",
+    "title": "fusion_hardware.py: CameraWorker",
+    "file": "pi/fusion_hardware.py",
+    "purpose": "Đọc camera liên tục vào ring buffer có timestamp/sequence; không chạy AI.",
+    "nodes": [
+      {
+        "id": "open",
+        "label": "_open_usb(): VideoCapture, MJPG, độ phân giải và FPS",
+        "shape": "process"
+      },
+      {
+        "id": "read",
+        "label": "_run(): camera.read()",
+        "shape": "decision"
+      },
+      {
+        "id": "packet",
+        "label": "FramePacket(sequence, stamp, frame)",
+        "shape": "process"
+      },
+      {
+        "id": "ring",
+        "label": "Cập nhật latest + FPS + deque ring có khóa ngắn",
+        "shape": "process"
+      },
+      {
+        "id": "consumer",
+        "label": "snapshot() / window(): cung cấp ảnh cho main và collector",
+        "shape": "process"
+      },
+      {
+        "id": "retry",
+        "label": "Lỗi USB: xóa ring, tăng restart counter, mở lại sau 1 s",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "open",
+        "read",
+        ""
+      ],
+      [
+        "read",
+        "packet",
+        "Ảnh tốt"
+      ],
+      [
+        "packet",
+        "ring",
+        ""
+      ],
+      [
+        "ring",
+        "consumer",
+        ""
+      ],
+      [
+        "consumer",
+        "read",
+        "Tiếp tục"
+      ],
+      [
+        "read",
+        "retry",
+        "Lỗi"
+      ],
+      [
+        "retry",
+        "open",
+        "Thử lại"
+      ]
+    ],
+    "refs": [
+      "FramePacket",
+      "CameraWorker._open_usb",
+      "CameraWorker._run",
+      "CameraWorker.window"
+    ],
+    "notes": [
+      "Mỗi camera một worker. main không chờ AI xong mới lấy ảnh tiếp.",
+      "Event observing có thể bị hủy khi camera lỗi; GM65 đang khóa được giữ để khách vẫn quét/kiểm cân."
+    ],
+    "source_refs": [
+      "[FramePacket](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_hardware.py:16)",
+      "[CameraWorker._open_usb](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_hardware.py:56)",
+      "[CameraWorker._run](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_hardware.py:84)",
+      "[CameraWorker.window](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_hardware.py:136)"
+    ]
+  },
+  {
+    "key": "tof",
+    "title": "fusion_hardware.py: 3 ToF và BurstCollector",
+    "file": "pi/fusion_hardware.py",
+    "purpose": "Đọc 3 khoảng cách, chống rung tín hiệu, chốt mốc sớm và tạo các clip cho AI.",
+    "nodes": [
+      {
+        "id": "init",
+        "label": "XSHUT tất cả LOW → bật lần lượt → địa chỉ 0x30 / 0x31 / 0x32",
+        "shape": "process"
+      },
+      {
+        "id": "read",
+        "label": "ToFWorker._run(): đọc 3 sensor, lưu snapshot",
+        "shape": "process"
+      },
+      {
+        "id": "inside",
+        "label": "Bất kỳ 0 < distance < 500 mm?",
+        "shape": "decision"
+      },
+      {
+        "id": "enter",
+        "label": "Đếm present liên tiếp; đủ 2: ENTER, giữ RAW ENTER",
+        "shape": "process"
+      },
+      {
+        "id": "clear",
+        "label": "Đếm absent liên tiếp; đủ 5: CLEAR, giữ RAW CLEAR",
+        "shape": "process"
+      },
+      {
+        "id": "queue",
+        "label": "ToF edge → BurstCollector._run()",
+        "shape": "process"
+      },
+      {
+        "id": "freeze",
+        "label": "RAW ENTER: cân BEFORE + ảnh CAM0 pre-event",
+        "shape": "process"
+      },
+      {
+        "id": "clip",
+        "label": "Clip ENTER / CLEAR, outward .8 s; passage buffer riêng",
+        "shape": "process"
+      },
+      {
+        "id": "main",
+        "label": "main drain(): đưa đúng event vào core / AI",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "init",
+        "read",
+        ""
+      ],
+      [
+        "read",
+        "inside",
+        ""
+      ],
+      [
+        "inside",
+        "enter",
+        "Có"
+      ],
+      [
+        "inside",
+        "clear",
+        "Không"
+      ],
+      [
+        "enter",
+        "queue",
+        "Khi có edge"
+      ],
+      [
+        "clear",
+        "queue",
+        "Khi có edge"
+      ],
+      [
+        "queue",
+        "freeze",
+        "ENTER"
+      ],
+      [
+        "queue",
+        "clip",
+        "CLEAR"
+      ],
+      [
+        "freeze",
+        "clip",
+        ""
+      ],
+      [
+        "clip",
+        "main",
+        ""
+      ]
+    ],
+    "refs": [
+      "RangeGate.update",
+      "ToFWorker.__init__",
+      "ToFWorker._run",
+      "BurstCollector._run"
+    ],
+    "notes": [
+      "Trong chế độ hiện tại: 8190/8191 không có khoảng cách dùng được, được xem là ngoài vùng để CLEAR; không dùng làm baseline khoảng cách.",
+      "500 mm chính xác cũng ngoài vùng vì phép so sánh là <500, không phải ≤500.",
+      "RAW ENTER/RAW CLEAR là mốc mẫu bắt đầu chuỗi debounce; edge xác nhận đến sau. Chốt cân theo mốc RAW tránh lấy mốc khi tay đã làm cân rung.",
+      "BurstCollector không infer. Nó chạy độc lập để AI chậm không làm mất cửa sổ ảnh/cân.",
+      "MultiRangeGate/calibrate_tof_baselines phục vụ nhánh khoảng cách hiệu chuẩn; V2 runner đang dùng RangeGate tuyệt đối, không cần baseline 690 mm.",
+      "tof-poll 0,05 s là thời gian yêu cầu; tổng vòng còn gồm thời gian đọc I2C. Lỗi I2C thực sự cần xử lý, không đồng nghĩa ngoài vùng hợp lệ."
+    ],
+    "source_refs": [
+      "[RangeGate.update](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_hardware.py:161)",
+      "[ToFWorker.__init__](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_hardware.py:279)",
+      "[ToFWorker._run](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_hardware.py:368)",
+      "[BurstCollector._run](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_hardware.py:465)"
+    ]
+  },
+  {
+    "key": "weight",
+    "title": "fusion_weight.py: đọc cân và tìm hướng",
+    "file": "pi/fusion_weight.py",
+    "purpose": "Tách đọc bit HX711 khỏi việc chọn plateau BEFORE / AFTER và kiểm đặt lại sau GM65.",
+    "nodes": [
+      {
+        "id": "ready",
+        "label": "HX711Worker: chờ DOUT sẵn sàng, đọc 24 bit + gain pulse",
+        "shape": "process"
+      },
+      {
+        "id": "clock",
+        "label": "Clock HIGH quá 50 µs?",
+        "shape": "decision"
+      },
+      {
+        "id": "fault",
+        "label": "Bỏ mẫu lỗi, reset HX711; tăng clock_faults",
+        "shape": "process"
+      },
+      {
+        "id": "samples",
+        "label": "Đổi số signed 24 bit → WeightTracker.append(raw, stamp)",
+        "shape": "process"
+      },
+      {
+        "id": "before",
+        "label": "RAW ENTER: before_info() lấy plateau trước tay vào",
+        "shape": "process"
+      },
+      {
+        "id": "after",
+        "label": "CLEAR: after() tìm plateau mới ổn định",
+        "shape": "process"
+      },
+      {
+        "id": "delta",
+        "label": "delta_g = (after_raw - before_raw) / factor",
+        "shape": "process"
+      },
+      {
+        "id": "dir",
+        "label": "delta ≥+10: ADD; ≤-10: REMOVE; còn lại unchanged",
+        "shape": "process"
+      },
+      {
+        "id": "core",
+        "label": "WeightResult → coordinator.weight_observation()",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "ready",
+        "clock",
+        ""
+      ],
+      [
+        "clock",
+        "fault",
+        "Có"
+      ],
+      [
+        "fault",
+        "ready",
+        "Đọc lại"
+      ],
+      [
+        "clock",
+        "samples",
+        "Không"
+      ],
+      [
+        "samples",
+        "before",
+        "Theo event"
+      ],
+      [
+        "before",
+        "after",
+        ""
+      ],
+      [
+        "after",
+        "delta",
+        "Đủ ổn định"
+      ],
+      [
+        "delta",
+        "dir",
+        ""
+      ],
+      [
+        "dir",
+        "core",
+        ""
+      ]
+    ],
+    "refs": [
+      "HX711Worker._read_one",
+      "HX711Worker._clock",
+      "WeightTracker.append",
+      "WeightTracker.before_info",
+      "WeightTracker.after",
+      "WeightTracker.current",
+      "ScanPlacementGuard",
+      "product_weight_check"
+    ],
+    "notes": [
+      "DT = BCM23, chân vật lý 16; SCK = BCM24, chân vật lý 18.",
+      "Factor hiện tại -208,674 raw/g. Ví dụ BEFORE=-403562, AFTER=-411456: delta≈+37,8 g. Dấu âm của factor không phải lỗi.",
+      "Plateau ổn định: ≥5 mẫu trải ≥0,35 s trong cửa sổ gần nhất 0,55 s, spread ≤5 g. Số mẫu nhiều nhưng chỉ dài 50 ms vẫn chưa đủ.",
+      "BEFORE tìm plateau gần RAW ENTER; chỉ dùng plateau event trước khi có mẫu mới chứng minh cân chưa đổi, không lấy mốc cũ tùy tiện.",
+      "AFTER bỏ phần rung ngay sau CLEAR và chờ thời điểm hợp lệ; không đủ plateau trả None, main tiếp tục đợi.",
+      "Cân đọc liên tục; cân chưa ổn định khác với thread không đọc. Xem DIAGNOSTIC, latest sample age và clock_faults để phân biệt.",
+      "zero_offset dùng cho cân tuyệt đối trong công cụ hiệu chuẩn; hiệu khối lượng AFTER-BEFORE tự triệt tiêu offset."
+    ],
+    "source_refs": [
+      "[HX711Worker._read_one](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_weight.py:406)",
+      "[HX711Worker._clock](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_weight.py:382)",
+      "[WeightTracker.append](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_weight.py:166)",
+      "[WeightTracker.before_info](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_weight.py:206)",
+      "[WeightTracker.after](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_weight.py:306)",
+      "[WeightTracker.current](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_weight.py:175)",
+      "[ScanPlacementGuard](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_weight.py:77)",
+      "[product_weight_check](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_weight.py:14)"
+    ]
+  },
+  {
+    "key": "buffer",
+    "title": "gate_buffer.py: không cần đoán thao tác nhanh/chậm",
+    "file": "pi/gate_buffer.py",
+    "purpose": "Giữ toàn passage theo thời gian, giới hạn RAM, phục hồi AI chỉ khi cần.",
+    "nodes": [
+      {
+        "id": "enter",
+        "label": "ENTER: bắt đầu clip từ RAW ENTER -0,4 s",
+        "shape": "process"
+      },
+      {
+        "id": "collect",
+        "label": "Thu ảnh liên tục bằng timestamp / sequence",
+        "shape": "process"
+      },
+      {
+        "id": "full",
+        "label": "Vượt 96 frame hoặc 96 MiB / clip?",
+        "shape": "decision"
+      },
+      {
+        "id": "compact",
+        "label": "Giảm mật độ ảnh cũ, giữ đầu/cuối; nhường ảnh mới",
+        "shape": "process"
+      },
+      {
+        "id": "clear",
+        "label": "CLEAR: thu đuôi ≥0,45 s; đến cân ổn định hoặc tối đa 2 s",
+        "shape": "process"
+      },
+      {
+        "id": "finish",
+        "label": "Lưu clip đã xong gần nhất; không trộn passage sau",
+        "shape": "process"
+      },
+      {
+        "id": "choose",
+        "label": "temporal_packets(): phủ các khoảng thời gian chưa có AI",
+        "shape": "process"
+      },
+      {
+        "id": "budget",
+        "label": "GateRecoveryBudget: tối đa 6 invoke bổ sung / 2,5 s mềm",
+        "shape": "process"
+      },
+      {
+        "id": "out",
+        "label": "main chọn anchor tay + vật và kiểm nhất quán",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "enter",
+        "collect",
+        ""
+      ],
+      [
+        "collect",
+        "full",
+        ""
+      ],
+      [
+        "full",
+        "compact",
+        "Có"
+      ],
+      [
+        "compact",
+        "collect",
+        "Tiếp tục"
+      ],
+      [
+        "full",
+        "clear",
+        "Khi CLEAR"
+      ],
+      [
+        "clear",
+        "finish",
+        ""
+      ],
+      [
+        "finish",
+        "choose",
+        "Bằng chứng yếu"
+      ],
+      [
+        "choose",
+        "budget",
+        ""
+      ],
+      [
+        "budget",
+        "out",
+        ""
+      ]
+    ],
+    "refs": [
+      "PassageFrames.append",
+      "GatePassageCapture.edge",
+      "GatePassageCapture.advance",
+      "temporal_packets",
+      "GateRecoveryBudget.remaining"
+    ],
+    "notes": [
+      "Nếu full=False và chưa CLEAR, vẫn tiếp tục thu. Lưu đồ rút gọn nhánh lặp này để dễ đọc.",
+      "Đây là giới hạn cho từng clip, không phải trần tổng RAM toàn chương trình; còn ring của hai camera, cache và clip active/completed.",
+      "Không infer cả 96 frame. Chọn một số frame phân bố theo thời gian, tái dùng cache, rồi mới mở rộng quanh anchor sản phẩm/tay.",
+      "Ngân sách tính cho event, không reset sau mỗi CLEAR trong cùng event. Invoke đang chạy có thể vượt mốc 2,5 s mềm.",
+      "Khóa GM65/reset phiên xóa clip và các burst chờ; không phát lại thao tác khách đã làm trong thời gian khóa."
+    ],
+    "source_refs": [
+      "[PassageFrames.append](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gate_buffer.py:46)",
+      "[GatePassageCapture.edge](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gate_buffer.py:126)",
+      "[GatePassageCapture.advance](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gate_buffer.py:158)",
+      "[temporal_packets](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gate_buffer.py:7)",
+      "[GateRecoveryBudget.remaining](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gate_buffer.py:198)"
+    ]
+  },
+  {
+    "key": "vision",
+    "title": "File chính: CAM0 / CAM2 tạo bằng chứng",
+    "file": "pi/gm65_tof_dual_online_v2.py",
+    "purpose": "Model trả detections; các helper lọc theo thời gian, tay, vị trí và số lượng.",
+    "nodes": [
+      {
+        "id": "source",
+        "label": "Lấy FramePacket thuộc đúng event",
+        "shape": "process"
+      },
+      {
+        "id": "cam",
+        "label": "CAM0 hay CAM2?",
+        "shape": "decision"
+      },
+      {
+        "id": "cart",
+        "label": "BasketObserver: fallback 3 frame cách nhau ≥0,12 s; tái dùng cache",
+        "shape": "process"
+      },
+      {
+        "id": "counts",
+        "label": "Lọc ≥0,90; đếm class, score, bbox; kiểm đồng thuận",
+        "shape": "process"
+      },
+      {
+        "id": "gate",
+        "label": "CAM2: infer/cache; gate_candidate kiểm tay gần sản phẩm",
+        "shape": "process"
+      },
+      {
+        "id": "exit",
+        "label": "select_remove_clip: vật được cầm, gần RAW CLEAR",
+        "shape": "process"
+      },
+      {
+        "id": "weak",
+        "label": "Yếu: analyze_gate_buffer phủ thời gian, tìm anchor/neighbor",
+        "shape": "process"
+      },
+      {
+        "id": "record",
+        "label": "record_gate_evidence / basket_observation / exit_observation",
+        "shape": "process"
+      },
+      {
+        "id": "core",
+        "label": "Core nhận bằng chứng; không cập nhật giỏ từ một bbox",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "source",
+        "cam",
+        ""
+      ],
+      [
+        "cam",
+        "cart",
+        "CAM0"
+      ],
+      [
+        "cart",
+        "counts",
+        ""
+      ],
+      [
+        "counts",
+        "record",
+        "Ổn định"
+      ],
+      [
+        "cam",
+        "gate",
+        "CAM2"
+      ],
+      [
+        "gate",
+        "exit",
+        "REMOVE"
+      ],
+      [
+        "gate",
+        "weak",
+        "Chưa rõ"
+      ],
+      [
+        "gate",
+        "record",
+        "Đủ"
+      ],
+      [
+        "exit",
+        "record",
+        ""
+      ],
+      [
+        "weak",
+        "record",
+        ""
+      ],
+      [
+        "record",
+        "core",
+        ""
+      ]
+    ],
+    "refs": [
+      "BasketObserver.sample_packets",
+      "gate_candidate",
+      "select_remove_clip",
+      "analyze_gate_buffer",
+      "record_gate_evidence",
+      "clean_add_label"
+    ],
+    "notes": [
+      "Confidence hiển thị ≥0,40 chỉ là ứng viên. Xác nhận CAM2 vẫn dùng ngưỡng 0,80 và các điều kiện tay/thời gian.",
+      "CAM0 BEFORE cần số lượng đồng thuận. POST có thể dung sai chập chờn của SKU cũ đã khóa, nhưng món mới phải nhất quán trong ba ảnh.",
+      "Nhánh phục hồi ưu tiên frame có vật gần tay và frame lân cận; không chọn món chỉ vì nó nét nhất hay confidence cao nhất.",
+      "Snapshot AI có thể cũ vì không infer liên tục lúc idle. LIVE FPS là camera, không phải model."
+    ],
+    "source_refs": [
+      "[BasketObserver.sample_packets](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:262)",
+      "[gate_candidate](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:537)",
+      "[select_remove_clip](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:564)",
+      "[analyze_gate_buffer](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:881)",
+      "[record_gate_evidence](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:757)",
+      "[clean_add_label](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:832)"
+    ]
+  },
+  {
+    "key": "client",
+    "title": "fusion_backend.py: gửi chắc chắn và retry",
+    "file": "pi/fusion_backend.py",
+    "purpose": "Chuyển Decision thành JSON, lưu pending trước POST và thay cart bằng phản hồi backend.",
+    "nodes": [
+      {
+        "id": "connect",
+        "label": "connect(): GET phiên + catalog + giỏ",
+        "shape": "process"
+      },
+      {
+        "id": "preflight",
+        "label": "main gọi require_frontend_session() cho Decision",
+        "shape": "process"
+      },
+      {
+        "id": "payload",
+        "label": "submit(): barcode, action, event_id, session_id, mode, cân; AI nếu dùng",
+        "shape": "process"
+      },
+      {
+        "id": "store",
+        "label": "PendingStore.put(): commit payload SQLite trước gửi",
+        "shape": "process"
+      },
+      {
+        "id": "post",
+        "label": "deliver_pending(): POST /cart/decisions",
+        "shape": "process"
+      },
+      {
+        "id": "response",
+        "label": "event_id khớp, decision accepted/rejected và có cart?",
+        "shape": "decision"
+      },
+      {
+        "id": "done",
+        "label": "Thay cart local; clear pending; core nhận kết quả",
+        "shape": "process"
+      },
+      {
+        "id": "retry",
+        "label": "Lỗi mạng / phản hồi thiếu: giữ pending, khóa, retry đúng payload",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "connect",
+        "preflight",
+        ""
+      ],
+      [
+        "preflight",
+        "payload",
+        "Đúng phiên"
+      ],
+      [
+        "payload",
+        "store",
+        ""
+      ],
+      [
+        "store",
+        "post",
+        ""
+      ],
+      [
+        "post",
+        "response",
+        ""
+      ],
+      [
+        "response",
+        "done",
+        "Có"
+      ],
+      [
+        "response",
+        "retry",
+        "Không / lỗi"
+      ],
+      [
+        "retry",
+        "post",
+        "Mỗi ~2 s"
+      ]
+    ],
+    "refs": [
+      "BackendClient.connect",
+      "BackendClient.submit",
+      "BackendClient.deliver_pending",
+      "PendingStore.put",
+      "request_json",
+      "BackendClient._firmware_request"
+    ],
+    "notes": [
+      "SQLite pending chỉ có một quyết định đang chờ. V2 khóa thao tác mới khi kết quả giao hàng không chắc chắn.",
+      "AI + HX711 gửi fusion kèm class/confidence/delta; vision-only gửi ai_only. barcode_only gửi delta HX711 nhưng không giả lập AI.",
+      "request_json timeout 5 s. Vì HTTP còn chạy ở main tại một số bước, đường mạng chậm vẫn tăng latency.",
+      "GET preflight lỗi trước khi lưu pending: ready_decision giữ trong RAM để retry. Nó khác payload đã bền vững trong SQLite.",
+      "Firmware chặn ghi catalog sản phẩm; chỉ đọc cân SQL. GET có cân thay đổi sẽ log SQL CATALOG CHANGE; delta không trở thành cân chuẩn.",
+      "Rejected cũng là kết quả rõ: cart trả về vẫn là nguồn thật, pending được xóa; không tự coi món là đã thêm."
+    ],
+    "source_refs": [
+      "[BackendClient.connect](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:303)",
+      "[BackendClient.submit](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:369)",
+      "[BackendClient.deliver_pending](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:394)",
+      "[PendingStore.put](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:265)",
+      "[request_json](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:107)",
+      "[BackendClient._firmware_request](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:292)"
+    ]
+  },
+  {
+    "key": "anomaly",
+    "title": "fusion_backend.py: popup khóa GM65",
+    "file": "pi/fusion_backend.py",
+    "purpose": "AnomalyReporter dùng cùng backend URL; chỉ gửi trạng thái, không đổi giỏ.",
+    "nodes": [
+      {
+        "id": "hold",
+        "label": "Core yêu cầu GM65 → lock(): detected true",
+        "shape": "process"
+      },
+      {
+        "id": "poll",
+        "label": "poll(): đọc future; dedupe; submit worker riêng",
+        "shape": "process"
+      },
+      {
+        "id": "session",
+        "label": "GET active: đúng phiên và job còn hiện hành?",
+        "shape": "decision"
+      },
+      {
+        "id": "post",
+        "label": "POST /api/iot/set-weight-anomaly",
+        "shape": "process"
+      },
+      {
+        "id": "ack",
+        "label": "HTTP/JSON hợp lệ: ghi acknowledged",
+        "shape": "process"
+      },
+      {
+        "id": "retry",
+        "label": "Lỗi: chờ 2 s; giữ trạng thái mong muốn",
+        "shape": "process"
+      },
+      {
+        "id": "resolve",
+        "label": "Barcode + vị trí/cân + cart accepted + ToF CLEAR",
+        "shape": "process"
+      },
+      {
+        "id": "clear",
+        "label": "unlock(): detected false → poll worker",
+        "shape": "process"
+      },
+      {
+        "id": "drop",
+        "label": "Job cũ: bỏ POST; đổi phiên queue false nếu Pi sở hữu alert",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "hold",
+        "poll",
+        ""
+      ],
+      [
+        "poll",
+        "session",
+        "Cần gửi"
+      ],
+      [
+        "session",
+        "post",
+        "Có"
+      ],
+      [
+        "session",
+        "drop",
+        "Không"
+      ],
+      [
+        "post",
+        "ack",
+        "Thành công"
+      ],
+      [
+        "post",
+        "retry",
+        "Lỗi"
+      ],
+      [
+        "retry",
+        "poll",
+        ""
+      ],
+      [
+        "ack",
+        "resolve",
+        "Giao dịch GM65"
+      ],
+      [
+        "resolve",
+        "clear",
+        "Đủ"
+      ],
+      [
+        "clear",
+        "poll",
+        ""
+      ]
+    ],
+    "refs": [
+      "AnomalyReporter.lock",
+      "AnomalyReporter.poll",
+      "AnomalyReporter._send",
+      "AnomalyReporter.unlock",
+      "AnomalyReporter.reset_session"
+    ],
+    "notes": [
+      "Chỉ gửi detected/code/reason/message theo hợp đồng; session/event dùng nội bộ để loại job cũ.",
+      "Khởi động/q không tự xóa alert. Ctrl+C reset toàn phiên và gửi false sau xác nhận giỏ mới trống. Retry alert nằm trong RAM.",
+      "API global chưa kiểm phiên nguyên tử: đổi phiên trong lúc POST trên mạng vẫn cần backend xử lý theo xe/phiên."
+    ],
+    "source_refs": [
+      "[AnomalyReporter.lock](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:157)",
+      "[AnomalyReporter.poll](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:205)",
+      "[AnomalyReporter._send](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:189)",
+      "[AnomalyReporter.unlock](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:166)",
+      "[AnomalyReporter.reset_session](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:175)"
+    ]
+  },
+  {
+    "key": "ctrl-c",
+    "title": "Ctrl+C: reset giỏ server và GM65",
+    "file": "pi/fusion_backend.py",
+    "purpose": "Người vận hành yêu cầu reset toàn phiên khi Ctrl+C; không áp dụng cho q.",
+    "nodes": [
+      {
+        "id": "stop",
+        "label": "KeyboardInterrupt → dừng sender anomaly",
+        "shape": "process"
+      },
+      {
+        "id": "active",
+        "label": "GET phiên active → POST complete",
+        "shape": "process"
+      },
+      {
+        "id": "done",
+        "label": "Đúng id và status completed?",
+        "shape": "decision"
+      },
+      {
+        "id": "journal",
+        "label": "Hủy pending journal của phiên vừa completed",
+        "shape": "process"
+      },
+      {
+        "id": "create",
+        "label": "POST sessions → GET giỏ mới",
+        "shape": "process"
+      },
+      {
+        "id": "empty",
+        "label": "Phiên mới active và items rỗng?",
+        "shape": "decision"
+      },
+      {
+        "id": "clear",
+        "label": "POST anomaly detected false; kiểm response",
+        "shape": "process"
+      },
+      {
+        "id": "ok",
+        "label": "CTRL+C RESET OK: thoát; lần chạy sau lấy active mới",
+        "shape": "terminal"
+      },
+      {
+        "id": "fail",
+        "label": "RESET FAILED: exit 1; chưa xác nhận reset đầy đủ",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "stop",
+        "active",
+        ""
+      ],
+      [
+        "active",
+        "done",
+        "ACK"
+      ],
+      [
+        "active",
+        "fail",
+        "Lỗi/mất ACK"
+      ],
+      [
+        "done",
+        "journal",
+        "Có"
+      ],
+      [
+        "done",
+        "fail",
+        "Không"
+      ],
+      [
+        "journal",
+        "create",
+        ""
+      ],
+      [
+        "create",
+        "empty",
+        "ACK"
+      ],
+      [
+        "create",
+        "fail",
+        "Lỗi/mất ACK"
+      ],
+      [
+        "empty",
+        "clear",
+        "Có"
+      ],
+      [
+        "empty",
+        "fail",
+        "Không"
+      ],
+      [
+        "clear",
+        "ok",
+        "ACK"
+      ],
+      [
+        "clear",
+        "fail",
+        "Lỗi"
+      ]
+    ],
+    "refs": [
+      "BackendClient.reset_active_cart",
+      "reset_cart_on_ctrl_c"
+    ],
+    "notes": [
+      "Không retry ngầm POST tạo phiên khi mất ACK; không chuyển pending cũ sang session mới.",
+      "Phiên cũ giữ lịch sử completed. Reset server không lấy hàng vật lý ra và không tare cân."
+    ],
+    "source_refs": [
+      "[BackendClient.reset_active_cart](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_backend.py:421)",
+      "[reset_cart_on_ctrl_c](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_tof_dual_online_v2.py:34)"
+    ]
+  },
+  {
+    "key": "cart-model",
+    "title": "cart_detector.py: model CAM0",
+    "file": "pi/cart_detector.py",
+    "purpose": "ProductDetector.detect() nhận một ảnh BGR và trả bbox/class/confidence.",
+    "nodes": [
+      {
+        "id": "n0",
+        "label": "Khởi tạo interpreter; check_metadata() với class_names được truyền",
+        "shape": "process"
+      },
+      {
+        "id": "n1",
+        "label": "detect(frame): letterbox về kích thước input model",
+        "shape": "process"
+      },
+      {
+        "id": "n2",
+        "label": "BGR → RGB; float /255; sắp NHWC hoặc NCHW",
+        "shape": "process"
+      },
+      {
+        "id": "n3",
+        "label": "encode_input(): đổi dtype/quantization theo tensor",
+        "shape": "process"
+      },
+      {
+        "id": "n4",
+        "label": "set_tensor → invoke → get_tensor",
+        "shape": "process"
+      },
+      {
+        "id": "n5",
+        "label": "decode_output + prediction_rows: raw YOLO theo class",
+        "shape": "process"
+      },
+      {
+        "id": "n6",
+        "label": "Lọc confidence, đổi xywh → xyxy, bỏ padding và scale",
+        "shape": "process"
+      },
+      {
+        "id": "n7",
+        "label": "class_aware_nms(): loại bbox trùng cùng class",
+        "shape": "process"
+      },
+      {
+        "id": "n8",
+        "label": "Trả detections cho BasketObserver; chưa có ADD/REMOVE",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "n0",
+        "n1",
+        ""
+      ],
+      [
+        "n1",
+        "n2",
+        ""
+      ],
+      [
+        "n2",
+        "n3",
+        ""
+      ],
+      [
+        "n3",
+        "n4",
+        ""
+      ],
+      [
+        "n4",
+        "n5",
+        ""
+      ],
+      [
+        "n5",
+        "n6",
+        ""
+      ],
+      [
+        "n6",
+        "n7",
+        ""
+      ],
+      [
+        "n7",
+        "n8",
+        ""
+      ]
+    ],
+    "refs": [
+      "ProductDetector.__init__",
+      "ProductDetector.detect"
+    ],
+    "notes": [
+      "cart_detector.py chỉ chứa ProductDetector dùng cho CAM0; runner camera cũ đã được bỏ.",
+      "V2 truyền CLASS_NAMES_11 cho CAM0; bảng nhãn ở product_labels.py, helper ảnh không quyết định số class."
+    ],
+    "source_refs": [
+      "[ProductDetector.__init__](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/cart_detector.py:11)",
+      "[ProductDetector.detect](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/cart_detector.py:34)"
+    ]
+  },
+  {
+    "key": "gate-model",
+    "title": "gate_detector.py: model CAM2",
+    "file": "pi/gate_detector.py",
+    "purpose": "gate_detector.py chỉ chứa LiteRTDetector và helper tensor cho CAM2.",
+    "nodes": [
+      {
+        "id": "n0",
+        "label": "LiteRTDetector.__init__: đọc nhãn và kiểm metadata",
+        "shape": "process"
+      },
+      {
+        "id": "n1",
+        "label": "Tạo interpreter riêng, cấp tensor, lấy kích thước input",
+        "shape": "process"
+      },
+      {
+        "id": "n2",
+        "label": "detect(frame): letterbox, BGR → RGB, chuẩn hóa",
+        "shape": "process"
+      },
+      {
+        "id": "n3",
+        "label": "Chuẩn bị layout và dtype tensor",
+        "shape": "process"
+      },
+      {
+        "id": "n4",
+        "label": "invoke(): infer một ảnh CAM2",
+        "shape": "process"
+      },
+      {
+        "id": "n5",
+        "label": "Decode raw YOLO, lọc score, đổi tọa độ về ảnh gốc",
+        "shape": "process"
+      },
+      {
+        "id": "n6",
+        "label": "NMS từng class; detections gồm SKU và tay",
+        "shape": "process"
+      },
+      {
+        "id": "n7",
+        "label": "Main dùng detections tạo bằng chứng cầm món qua mép giỏ",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "n0",
+        "n1",
+        ""
+      ],
+      [
+        "n1",
+        "n2",
+        ""
+      ],
+      [
+        "n2",
+        "n3",
+        ""
+      ],
+      [
+        "n3",
+        "n4",
+        ""
+      ],
+      [
+        "n4",
+        "n5",
+        ""
+      ],
+      [
+        "n5",
+        "n6",
+        ""
+      ],
+      [
+        "n6",
+        "n7",
+        ""
+      ]
+    ],
+    "refs": [
+      "LiteRTDetector.__init__",
+      "LiteRTDetector.detect"
+    ],
+    "notes": [
+      "Model mặc định runner là gate_v5_candidate.tflite. Cần nhãn/thứ tự khớp CLASS_NAMES_11.",
+      "Model chỉ nhận diện ảnh. Hướng ADD/REMOVE của cấu hình hiện tại do HX711, không do model đoán.",
+      "Hai model không đồng nghĩa infer 30 FPS. Main giới hạn số ảnh phân tích theo event và ngân sách."
+    ],
+    "source_refs": [
+      "[LiteRTDetector.__init__](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gate_detector.py:39)",
+      "[LiteRTDetector.detect](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gate_detector.py:74)"
+    ]
+  },
+  {
+    "key": "contract",
+    "title": "model_contract.py: kiểm model và tensor",
+    "file": "pi/model_contract.py",
+    "purpose": "Chặn class order/format sai trước khi biến output thành tên sản phẩm.",
+    "nodes": [
+      {
+        "id": "meta",
+        "label": "check_metadata(): có metadata.json hợp lệ?",
+        "shape": "decision"
+      },
+      {
+        "id": "labels",
+        "label": "names đúng thứ tự; task=detect; raw output, không end2end",
+        "shape": "process"
+      },
+      {
+        "id": "encode",
+        "label": "encode_input(): float trực tiếp hoặc quantize INT8/UINT8",
+        "shape": "process"
+      },
+      {
+        "id": "decode",
+        "label": "decode_output(): dequantize, kiểm số hữu hạn",
+        "shape": "process"
+      },
+      {
+        "id": "rows",
+        "label": "prediction_rows(): batch=1, số cột=4 + số class",
+        "shape": "process"
+      },
+      {
+        "id": "good",
+        "label": "Trả tensor/rows hợp lệ",
+        "shape": "terminal"
+      },
+      {
+        "id": "bad",
+        "label": "Sai hợp đồng model: raise ValueError; cần model/mapping đúng",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "meta",
+        "labels",
+        "Có"
+      ],
+      [
+        "meta",
+        "bad",
+        "Không"
+      ],
+      [
+        "labels",
+        "encode",
+        "Đúng"
+      ],
+      [
+        "labels",
+        "bad",
+        "Sai"
+      ],
+      [
+        "encode",
+        "decode",
+        ""
+      ],
+      [
+        "decode",
+        "rows",
+        ""
+      ],
+      [
+        "rows",
+        "good",
+        "Đúng shape"
+      ],
+      [
+        "rows",
+        "bad",
+        "Sai shape"
+      ]
+    ],
+    "refs": [
+      "check_metadata",
+      "encode_input",
+      "decode_output",
+      "prediction_rows",
+      "quantization"
+    ],
+    "notes": [
+      "Thay model không chỉ đổi filename; phải kiểm output shape, class order và preprocessing tương thích.",
+      "Per-axis quantization input/output chưa được hỗ trợ trong helper này. Model không hợp lệ bị từ chối thay vì đoán nhãn."
+    ],
+    "source_refs": [
+      "[check_metadata](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/model_contract.py:7)",
+      "[encode_input](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/model_contract.py:36)",
+      "[decode_output](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/model_contract.py:47)",
+      "[prediction_rows](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/model_contract.py:57)",
+      "[quantization](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/model_contract.py:25)"
+    ]
+  },
+  {
+    "key": "image-helpers",
+    "title": "image_utils.py: helper ảnh",
+    "file": "pi/image_utils.py",
+    "purpose": "Helper ảnh đã tách riêng; không chứa CLI hay model interpreter.",
+    "nodes": [
+      {
+        "id": "n0",
+        "label": "Ảnh gốc width × height → letterbox(image, size)",
+        "shape": "process"
+      },
+      {
+        "id": "n1",
+        "label": "Resize giữ tỉ lệ + padding; trả scale, pad_x, pad_y",
+        "shape": "process"
+      },
+      {
+        "id": "n2",
+        "label": "Output xywh → xywh_to_xyxy()",
+        "shape": "process"
+      },
+      {
+        "id": "n3",
+        "label": "Theo class_id → class_aware_nms()",
+        "shape": "process"
+      },
+      {
+        "id": "n4",
+        "label": "Chọn chỉ số bbox giữ lại cho detector CAM0",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "n0",
+        "n1",
+        ""
+      ],
+      [
+        "n1",
+        "n2",
+        ""
+      ],
+      [
+        "n2",
+        "n3",
+        ""
+      ],
+      [
+        "n3",
+        "n4",
+        ""
+      ]
+    ],
+    "refs": [
+      "letterbox",
+      "xywh_to_xyxy",
+      "class_aware_nms"
+    ],
+    "notes": [
+      "CLASS_NAMES_10 là mặc định trong product_labels.py; V2 truyền CLASS_NAMES_11 cho detector CAM0.",
+      "Đọc letterbox trước nếu bạn khó hiểu tại sao box model phải trừ padding rồi chia scale."
+    ],
+    "source_refs": [
+      "[letterbox](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/image_utils.py:6)",
+      "[xywh_to_xyxy](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/image_utils.py:20)",
+      "[class_aware_nms](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/image_utils.py:29)"
+    ]
+  },
+  {
+    "key": "scanner",
+    "title": "gm65_scanner.py: Scanner",
+    "file": "pi/gm65_scanner.py",
+    "purpose": "Module GM65 riêng: đọc barcode, dedupe và reconnect; không có engine giao dịch cũ.",
+    "nodes": [
+      {
+        "id": "port",
+        "label": "Scanner.read(): nếu chưa có serial, tìm port và mở",
+        "shape": "process"
+      },
+      {
+        "id": "line",
+        "label": "readline(): lấy dòng từ USBKey GM65",
+        "shape": "process"
+      },
+      {
+        "id": "valid",
+        "label": "Chuỗi số, độ dài 8–14, không trùng vừa quét?",
+        "shape": "decision"
+      },
+      {
+        "id": "code",
+        "label": "Trả barcode cho coordinator.scan()",
+        "shape": "terminal"
+      },
+      {
+        "id": "ignore",
+        "label": "Không có dữ liệu / sai / trùng: trả None; lần sau đọc lại",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "port",
+        "line",
+        ""
+      ],
+      [
+        "line",
+        "valid",
+        "Có dữ liệu"
+      ],
+      [
+        "line",
+        "ignore",
+        "Không"
+      ],
+      [
+        "valid",
+        "code",
+        "Có"
+      ],
+      [
+        "valid",
+        "ignore",
+        "Không"
+      ],
+      [
+        "ignore",
+        "port",
+        "Lặp"
+      ]
+    ],
+    "refs": [
+      "Scanner.read",
+      "Scanner.begin_transaction",
+      "Scanner.close"
+    ],
+    "notes": [
+      "Scanner chỉ đọc/kiểm định dạng/dedupe. Catalog, action và vật có trong giỏ được kiểm ở fusion_core.scan().",
+      "Serial lỗi được đóng và thử nối lại. KeyboardInterrupt khi Ctrl+C là người dùng dừng chương trình.",
+      "begin_transaction() xóa dedupe và input serial khi reset phiên; không tự tạo giao dịch mua hàng."
+    ],
+    "source_refs": [
+      "[Scanner.read](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_scanner.py:37)",
+      "[Scanner.begin_transaction](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_scanner.py:71)",
+      "[Scanner.close](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_scanner.py:82)"
+    ]
+  },
+  {
+    "key": "port",
+    "title": "gm65_scanner.py: tìm cổng scanner",
+    "file": "pi/gm65_scanner.py",
+    "purpose": "find_gm65_port() thuộc gm65_scanner.py; cùng module với Scanner.",
+    "nodes": [
+      {
+        "id": "preferred",
+        "label": "Có preferred port đang tồn tại?",
+        "shape": "decision"
+      },
+      {
+        "id": "byid",
+        "label": "Tìm USBKey trong /dev/serial/by-id",
+        "shape": "process"
+      },
+      {
+        "id": "fallback",
+        "label": "Nếu thiếu: thử /dev/ttyACM*, rồi /dev/ttyUSB*",
+        "shape": "process"
+      },
+      {
+        "id": "return",
+        "label": "Trả đường dẫn serial cho Scanner",
+        "shape": "terminal"
+      },
+      {
+        "id": "error",
+        "label": "Không tìm thấy: báo lỗi; Scanner thử kết nối sau",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "preferred",
+        "return",
+        "Có"
+      ],
+      [
+        "preferred",
+        "byid",
+        "Không"
+      ],
+      [
+        "byid",
+        "return",
+        "Có USBKey"
+      ],
+      [
+        "byid",
+        "fallback",
+        "Không"
+      ],
+      [
+        "fallback",
+        "return",
+        "Có"
+      ],
+      [
+        "fallback",
+        "error",
+        "Không"
+      ]
+    ],
+    "refs": [
+      "find_gm65_port"
+    ],
+    "notes": [
+      "Ưu tiên by-id để reboot không đổi nhầm scanner sang thiết bị tty khác."
+    ],
+    "source_refs": [
+      "[find_gm65_port](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/gm65_scanner.py:12)"
+    ]
+  },
+  {
+    "key": "labels",
+    "title": "product_labels.py: bảng nhãn V2",
+    "file": "pi/product_labels.py",
+    "purpose": "Bảng nhãn độc lập, không import engine hoặc camera của bản cũ.",
+    "nodes": [
+      {
+        "id": "n0",
+        "label": "CLASS_NAMES_11: 10 sản phẩm + tay theo thứ tự index",
+        "shape": "process"
+      },
+      {
+        "id": "n1",
+        "label": "Main truyền danh sách cho ProductDetector CAM0",
+        "shape": "process"
+      },
+      {
+        "id": "n2",
+        "label": "So sánh thứ tự nhãn model CAM2 với danh sách",
+        "shape": "process"
+      },
+      {
+        "id": "n3",
+        "label": "class_id → label; tay là bằng chứng, không là SKU",
+        "shape": "process"
+      },
+      {
+        "id": "n4",
+        "label": "Mapping barcode + catalog → tên món / backend_class",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "n0",
+        "n1",
+        ""
+      ],
+      [
+        "n1",
+        "n2",
+        ""
+      ],
+      [
+        "n2",
+        "n3",
+        ""
+      ],
+      [
+        "n3",
+        "n4",
+        ""
+      ]
+    ],
+    "refs": [],
+    "notes": [
+      "Không sửa thứ tự labels để chữa nhận diện nhầm khi chưa kiểm metadata của model.",
+      "Module nhãn chỉ chứa dữ liệu; không kéo dependency của các runner cũ."
+    ],
+    "source_refs": []
+  },
+  {
+    "key": "preview",
+    "title": "fusion_preview.py: màn hình debug",
+    "file": "pi/fusion_preview.py",
+    "purpose": "Hiển thị LIVE và snapshot AI đã tính; không chạy thêm inference.",
+    "nodes": [
+      {
+        "id": "n0",
+        "label": "begin_event(): gắn snapshot với event_id hiện tại",
+        "shape": "process"
+      },
+      {
+        "id": "n1",
+        "label": "cart_sample() / gate_sample(): lưu ảnh và detections đã infer",
+        "shape": "process"
+      },
+      {
+        "id": "n2",
+        "label": "confirmed(): ghi giao dịch gần nhất backend accepted",
+        "shape": "process"
+      },
+      {
+        "id": "n3",
+        "label": "render(): ghép LIVE, bbox snapshot, tuổi ảnh, trạng thái",
+        "shape": "process"
+      },
+      {
+        "id": "n4",
+        "label": "show(): cv2.imshow; reset_session() xóa bằng chứng phiên cũ",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "n0",
+        "n1",
+        ""
+      ],
+      [
+        "n1",
+        "n2",
+        ""
+      ],
+      [
+        "n2",
+        "n3",
+        ""
+      ],
+      [
+        "n3",
+        "n4",
+        ""
+      ]
+    ],
+    "refs": [
+      "PreviewState.begin_event",
+      "PreviewState.cart_sample",
+      "PreviewState.gate_sample",
+      "PreviewState.confirmed",
+      "PreviewState.render",
+      "PreviewState.show"
+    ],
+    "notes": [
+      "LAST CONFIRMED là giao dịch trước, không phải sản phẩm đang nằm trong DETECTED hiện tại.",
+      "AI SNAPSHOT 20 s ago không có nghĩa camera đứng: đó là tuổi lần infer/snapshot gần nhất.",
+      "GLib/QStandardPaths là cảnh báo UI; nguyên nhân không ADD phải tìm trong EVENT/notice/cân/bằng chứng."
+    ],
+    "source_refs": [
+      "[PreviewState.begin_event](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_preview.py:43)",
+      "[PreviewState.cart_sample](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_preview.py:76)",
+      "[PreviewState.gate_sample](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_preview.py:83)",
+      "[PreviewState.confirmed](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_preview.py:95)",
+      "[PreviewState.render](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_preview.py:101)",
+      "[PreviewState.show](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/pi/fusion_preview.py:136)"
+    ]
+  },
+  {
+    "key": "files-config",
+    "title": "Các file dữ liệu firmware",
+    "file": "pi/ai_10products_mapping.json",
+    "purpose": "Ba nhóm dữ liệu phải nhất quán: model class, barcode catalog và hiệu chuẩn HX711.",
+    "nodes": [
+      {
+        "id": "n0",
+        "label": "models/*.tflite: trọng số, input/output, metadata nhãn",
+        "shape": "process"
+      },
+      {
+        "id": "n1",
+        "label": "ai_10products_mapping.json: barcode → model_class",
+        "shape": "process"
+      },
+      {
+        "id": "n2",
+        "label": "Backend catalog: barcode → tên, giá, backend_class",
+        "shape": "process"
+      },
+      {
+        "id": "n3",
+        "label": "BackendClient.connect(): nối catalog với class model",
+        "shape": "process"
+      },
+      {
+        "id": "n4",
+        "label": "hx711_calibration.json: DT23, SCK24, factor -208,674",
+        "shape": "process"
+      },
+      {
+        "id": "n5",
+        "label": "data/fusion_pending.sqlite3: payload chưa có kết quả rõ",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "n0",
+        "n1",
+        ""
+      ],
+      [
+        "n1",
+        "n2",
+        ""
+      ],
+      [
+        "n2",
+        "n3",
+        ""
+      ],
+      [
+        "n3",
+        "n4",
+        ""
+      ],
+      [
+        "n4",
+        "n5",
+        ""
+      ]
+    ],
+    "refs": [],
+    "notes": [
+      "Tên món hiển thị lấy từ catalog backend, không phải ghi trực tiếp vào model.",
+      "Một class ánh xạ nhiều barcode tạo ambiguous_sku: AI chưa đủ để chọn SKU, cần GM65.",
+      "Không xóa file pending để bỏ qua lỗi mạng nếu chưa biết backend đã áp dụng event hay chưa."
+    ],
+    "source_refs": []
+  },
+  {
+    "key": "api",
+    "title": "backend/main.py: HTTP API",
+    "file": "backend/main.py",
+    "purpose": "Phần server nhận request từ Pi/frontend và gọi domain logic của Database.",
+    "nodes": [
+      {
+        "id": "n0",
+        "label": "lifespan(): initialize database, start ThingsBoardWorker",
+        "shape": "process"
+      },
+      {
+        "id": "n1",
+        "label": "Frontend tạo/chọn phiên qua API; Pi GET /sessions/active",
+        "shape": "process"
+      },
+      {
+        "id": "n2",
+        "label": "GET /products và /cart: catalog và snapshot",
+        "shape": "process"
+      },
+      {
+        "id": "n3",
+        "label": "POST /cart/decisions: CartDecisionIn kiểm dữ liệu",
+        "shape": "process"
+      },
+      {
+        "id": "n4",
+        "label": "database.process_cart_decision(): kiểm/ghi giao dịch",
+        "shape": "process"
+      },
+      {
+        "id": "n5",
+        "label": "Trả accepted/rejected + reasons + cart + client_event_id",
+        "shape": "process"
+      },
+      {
+        "id": "n6",
+        "label": "Frontend lấy cart cùng session; shutdown dừng telemetry worker",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "n0",
+        "n1",
+        ""
+      ],
+      [
+        "n1",
+        "n2",
+        ""
+      ],
+      [
+        "n2",
+        "n3",
+        ""
+      ],
+      [
+        "n3",
+        "n4",
+        ""
+      ],
+      [
+        "n4",
+        "n5",
+        ""
+      ],
+      [
+        "n5",
+        "n6",
+        ""
+      ]
+    ],
+    "refs": [
+      "lifespan",
+      "CartDecisionIn"
+    ],
+    "notes": [
+      "Đây là server, không chạy trong process firmware Pi.",
+      "API realtime/status trong BAN_GIAO_FRONTEND_REALTIME.md là đề xuất tích hợp nếu chưa có route tương ứng; không dùng như bằng chứng đang có SSE."
+    ],
+    "source_refs": [
+      "[lifespan](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/backend/main.py:24)",
+      "[CartDecisionIn](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/backend/main.py:81)"
+    ]
+  },
+  {
+    "key": "database",
+    "title": "backend/database.py: quyết định giỏ thật",
+    "file": "backend/database.py",
+    "purpose": "Xử lý một quyết định trong transaction DB; dùng event_id chống áp dụng lặp.",
+    "nodes": [
+      {
+        "id": "begin",
+        "label": "process_cart_decision(): bắt đầu transaction",
+        "shape": "process"
+      },
+      {
+        "id": "dup",
+        "label": "client_event_id đã xử lý?",
+        "shape": "decision"
+      },
+      {
+        "id": "cached",
+        "label": "Trả response lưu trước đó, duplicate=True",
+        "shape": "terminal"
+      },
+      {
+        "id": "verify",
+        "label": "Kiểm session active, SKU, mode, AI, hướng cân, REMOVE có món",
+        "shape": "process"
+      },
+      {
+        "id": "accept",
+        "label": "Không có reasons?",
+        "shape": "decision"
+      },
+      {
+        "id": "mutate",
+        "label": "ADD +1 / REMOVE -1; xóa dòng khi số lượng về 0",
+        "shape": "process"
+      },
+      {
+        "id": "reject",
+        "label": "Rejected: quantity_delta=0; giữ cart",
+        "shape": "process"
+      },
+      {
+        "id": "record",
+        "label": "Ghi cart_event + snapshot + telemetry outbox",
+        "shape": "process"
+      },
+      {
+        "id": "commit",
+        "label": "Lưu response theo client_event_id; commit; trả cart",
+        "shape": "terminal"
+      }
+    ],
+    "edges": [
+      [
+        "begin",
+        "dup",
+        ""
+      ],
+      [
+        "dup",
+        "cached",
+        "Có"
+      ],
+      [
+        "dup",
+        "verify",
+        "Không"
+      ],
+      [
+        "verify",
+        "accept",
+        ""
+      ],
+      [
+        "accept",
+        "mutate",
+        "Có"
+      ],
+      [
+        "accept",
+        "reject",
+        "Không"
+      ],
+      [
+        "mutate",
+        "record",
+        ""
+      ],
+      [
+        "reject",
+        "record",
+        ""
+      ],
+      [
+        "record",
+        "commit",
+        ""
+      ]
+    ],
+    "refs": [
+      "Database.process_cart_decision",
+      "Database.latest_active_session",
+      "Database.cart_snapshot",
+      "Database._queue_telemetry"
+    ],
+    "notes": [
+      "AI confidence server mặc định 0,80 nhưng có thể đổi qua env; Pi vẫn có ngưỡng CAM0/CAM2 riêng.",
+      "Pi có HX711 gửi fusion cho AI và barcode_only cho GM65. Server kiểm dung sai SQL cho fusion và barcode_only có HX711 delta; client vision-only cũ không có delta giữ hành vi cũ.",
+      "latest_active_session lấy phiên active mới nhất. Việc Pi theo phiên không tự dọn tất cả phiên active cũ."
+    ],
+    "source_refs": [
+      "[Database.process_cart_decision](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/backend/database.py:578)",
+      "[Database.latest_active_session](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/backend/database.py:460)",
+      "[Database.cart_snapshot](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/backend/database.py:798)",
+      "[Database._queue_telemetry](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/backend/database.py:329)"
+    ]
+  },
+  {
+    "key": "server-config",
+    "title": "backend/config.py: cấu hình server",
+    "file": "backend/config.py",
+    "purpose": "Đọc .env và environment; cung cấp Settings cho API, DB và ThingsBoard.",
+    "nodes": [
+      {
+        "id": "n0",
+        "label": "load_env_file(): đọc .env nếu tồn tại; không ghi đè env đã có",
+        "shape": "process"
+      },
+      {
+        "id": "n1",
+        "label": "get_settings(): chọn DATABASE_URL / PostgreSQL / SQLite",
+        "shape": "process"
+      },
+      {
+        "id": "n2",
+        "label": "Đọc SMARTCART_AI_THRESHOLD, mặc định 0,80",
+        "shape": "process"
+      },
+      {
+        "id": "n3",
+        "label": "Đọc ThingsBoard URL/token/enabled/chu kỳ",
+        "shape": "process"
+      },
+      {
+        "id": "n4",
+        "label": "Trả Settings cho main.py và ThingsBoardWorker",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "n0",
+        "n1",
+        ""
+      ],
+      [
+        "n1",
+        "n2",
+        ""
+      ],
+      [
+        "n2",
+        "n3",
+        ""
+      ],
+      [
+        "n3",
+        "n4",
+        ""
+      ]
+    ],
+    "refs": [
+      "load_env_file",
+      "get_settings",
+      "Settings"
+    ],
+    "notes": [
+      "Không nhúng mật khẩu/token vào firmware hoặc tài liệu. Server có cấu hình riêng với CLI trên Pi."
+    ],
+    "source_refs": [
+      "[load_env_file](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/backend/config.py:14)",
+      "[get_settings](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/backend/config.py:46)",
+      "[Settings](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/backend/config.py:36)"
+    ]
+  },
+  {
+    "key": "telemetry",
+    "title": "backend/thingsboard.py: telemetry nền",
+    "file": "backend/thingsboard.py",
+    "purpose": "Outbox server gửi ThingsBoard độc lập với đường xác nhận giỏ.",
+    "nodes": [
+      {
+        "id": "start",
+        "label": "ThingsBoardWorker.start(): thread nền",
+        "shape": "process"
+      },
+      {
+        "id": "enabled",
+        "label": "configured: enabled và có token?",
+        "shape": "decision"
+      },
+      {
+        "id": "wait",
+        "label": "Đợi sync interval",
+        "shape": "process"
+      },
+      {
+        "id": "rows",
+        "label": "sync_once(): lấy các outbox đến hạn",
+        "shape": "process"
+      },
+      {
+        "id": "send",
+        "label": "send_telemetry_json(): HTTP POST ThingsBoard",
+        "shape": "process"
+      },
+      {
+        "id": "ok",
+        "label": "Gửi thành công?",
+        "shape": "decision"
+      },
+      {
+        "id": "sent",
+        "label": "mark_outbox_sent()",
+        "shape": "process"
+      },
+      {
+        "id": "retry",
+        "label": "mark_outbox_retry(): attempts/error; giữ bản ghi",
+        "shape": "process"
+      }
+    ],
+    "edges": [
+      [
+        "start",
+        "enabled",
+        ""
+      ],
+      [
+        "enabled",
+        "wait",
+        "Không"
+      ],
+      [
+        "enabled",
+        "rows",
+        "Có"
+      ],
+      [
+        "rows",
+        "send",
+        ""
+      ],
+      [
+        "send",
+        "ok",
+        ""
+      ],
+      [
+        "ok",
+        "sent",
+        "Có"
+      ],
+      [
+        "ok",
+        "retry",
+        "Không"
+      ],
+      [
+        "sent",
+        "wait",
+        ""
+      ],
+      [
+        "retry",
+        "wait",
+        ""
+      ],
+      [
+        "wait",
+        "enabled",
+        "Lặp"
+      ]
+    ],
+    "refs": [
+      "ThingsBoardWorker._run",
+      "ThingsBoardWorker.sync_once",
+      "ThingsBoardClient.send_telemetry_json"
+    ],
+    "notes": [
+      "Không cần chờ ThingsBoard gửi xong mới accepted giỏ. DB đã ghi telemetry outbox cùng giao dịch.",
+      "Outbox server và pending SQLite trên Pi là hai hàng đợi khác nhau, ở hai máy/process khác nhau."
+    ],
+    "source_refs": [
+      "[ThingsBoardWorker._run](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/backend/thingsboard.py:80)",
+      "[ThingsBoardWorker.sync_once](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/backend/thingsboard.py:88)",
+      "[ThingsBoardClient.send_telemetry_json](E:/SmartRetailCart_RaspberryPi/release_tof_dual_v2/backend/thingsboard.py:29)"
+    ]
+  }
+]

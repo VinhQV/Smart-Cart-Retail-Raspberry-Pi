@@ -1,70 +1,148 @@
-# SmartCart V2: hai camera + ToF + GM65
+# SmartCart V3 Final — tích hợp nhận diện V3 và giao dịch V2
 
-Ban thu nghiem tich hop tu V1. Camera 0 nhin toan gio bang `best_4.tflite`; camera 2 nhin mep gio bang `best_taycamvat.tflite`. Camera 2 **khong nhin thay ben trong gio**, nen khong duoc dung rieng de ket luan ADD/REMOVE. VL53L0X chay lien tuc; hai camera lay hinh lien tuc vao bo dem. Khi khong co su kien ToF, ca hai model deu khong suy luan. Camera 0 chay AI tren 3 frame truoc va 3 frame sau de so sanh so luong; camera 2 chay AI tren frame quanh cac canh ToF. Sau phim `r`, AI tam nghi 0.8 giay de luu toan bo frame CAM2, roi moi phan tich clip va theo doi toi da 5 FPS. Backend V1 van giu quyen quyet dinh cuoi cung qua `/api/v1/cart/decisions`; frontend hien co tiep tuc doc cart/session tu backend.
+Mã V3 hiện hành nằm trên nhánh **`v3-final`**. Xem
+[cài đặt từ GitHub và tạo gói triển khai](docs/V3_GITHUB.md).
 
-## Logic giao dich
+**Cập nhật độ trễ 15/10/2026:** V3 Final đọc catalog và giỏ đồng thời trước
+GET kiểm phiên, thêm log `V3 FINAL LATENCY` tách bằng chứng/GET/POST.
+Gói mới: `output/v3_final_latency_20261015.zip`.
+[Đo độ trễ và cập nhật Pi](docs/V3_FINAL.md#đo-độ-trễ-addremove--cập-nhật-15102026).
 
-| Truong hop | Dieu kien tu dong | Neu thieu chung cu |
-|---|---|---|
-| ADD | ToF co su kien; CAM0 thay mot lop moi +1 on dinh qua 3 frame voi nguong >=0.90; so luong truoc do khop backend va lop co 1 barcode. Neu mon cu bi che khuat, backend giu nguyen so luong da xac nhan; CAM2 can thay mon moi it nhat 1 frame de chap nhan ADD hon hop +1/-1 | Neu CAM0 khong on dinh, CAM2 thay lop khac gan tay, hoac mon cu chua co trong backend thi khong tu them |
-| REMOVE | Nhan `r` truoc hoac trong su kien ToF (gia lap can giam); camera 2 thay dung mot loai san pham >=2 frame, co it nhat 1 frame gan tay, nguong >=0.80. Mot luot ToF du khi CAM0 sau cho thay so luong mon do giam dung 1 so voi CAM0 truoc, hoac so voi gio backend neu CAM0 truoc khong on dinh. Backend phai dang co mon do | Neu CAM0 sau van thay du so luong mon do, khong tu xoa sau mot luot ToF. Neu CAM0 khong doc duoc sau, giu luong hai luot ToF/GM65 de doi soat |
-| Nhieu san pham, mau thuan, backend tu choi | Khong ghi cart | Bao canh bao, sau do tiep tuc nhan su kien moi |
+**Model mới 14/10/2026 đã được chuyển và chọn mặc định:**
+`pi/models/gate_v3_final_320.tflite`, YOLO11n 5 sản phẩm + tay.
+[Cập nhật model V3 Final](docs/V3_FINAL_MODEL_20261014.md) có gói triển khai,
+hash, kiểm thử chuyển đổi và cách chọn model Poca cũ để so sánh.
 
-`r` **khong phai** du lieu HX711; payload khong gui `delta_weight_g`. Khi lap can that, phai thay `r` bang su kien can am duoc loc nhieu va hieu chuan. Camera 2 khong xac dinh chieu vat di qua bang vi tri anh. Barcode `sua TH` duy nhat la `8935217400454`.
-
-Trong ban thu nghiem, neu CAM0 truoc khong on dinh, CAM0 sau co the doi chieu voi so luong gio backend de xac nhan dung 1 mon giam. Neu CAM0 sau cung khong doc duoc, REMOVE co the duoc chap nhan dua tren `r` gia lap can giam + 2 luot ToF + CAM2 thay san pham di ra. Phim `r` khong phai chung cu can that; khong su dung ket qua nay nhu xac minh chong gian lan khi chua lap HX711. Neu CAM0 on dinh nhung ghi nhan tang san pham hoac giam mot lop khac, giao dich REMOVE bi chan.
-
-Neu backend da co mot san pham x1 nhung CAM0 doc `truoc: trong`, `sau: x1`, Pi **khong gui ADD**: so luong sau su kien da bang backend x1. Quet GM65 cung khong duoc bien truong hop nay thanh ADD vi barcode chi xac nhan danh tinh, khong chung minh co them don vi thu hai. Log/cua so hien `already in cart x1`. Truoc khi thu mot gio vat ly moi, tao session moi va don gio cu de backend va camera cung bat dau o x0. Frontend can doc cung session active va cart tu backend.
-
-## Cai dat tren Pi
-
-Dung Python 3.11/3.12 phu hop voi ban `ai-edge-litert` tren Pi. Cai backend V1 theo huong dan V1. Tren Pi:
-
-```bash
-cd release_tof_dual_v2/pi
-python3 -m venv --system-site-packages .venv
-. .venv/bin/activate
-pip install -r requirements.txt
-python verify_release.py
-```
-
-Neu dung CSI camera 2, cai `python3-picamera2` qua apt cua Raspberry Pi OS va chay voi `GATE_CSI=1`. Kiem tra ten thiet bi on dinh bang `ls -l /dev/v4l/by-id/ /dev/serial/by-id/` (CSI khong can V4L2). Kiem tra VL53L0X tren bus I2C va cap nguon truoc khi chay. Cac tham so ToF/camera phai hieu chuan tren gio that.
+**Bản tích hợp `integrated_final_20261014`:** nhận diện V3 realtime bằng một
+model YOLO11n 320 cho hai camera; cân DMA trên Pi 4; giữ catalog SQL,
+giỏ backend, GM65 và nhật ký gửi lại của V2. Hướng dẫn hiện hành:
+[V3 Final](docs/V3_FINAL.md). Đã tích hợp và kiểm thử phần mềm tại máy phát
+triển; cần nghiệm thu lại trên Pi và frontend thật trước khi bàn giao.
 
 ```bash
-export BACKEND_URL=http://127.0.0.1:8000
-export CART_CAMERA=/dev/v4l/by-id/CAMERA_0-video-index0
-export GATE_CAMERA=/dev/v4l/by-id/CAMERA_2-video-index0
-export GM65_PORT=/dev/serial/by-id/GM65
-export PYTHON_BIN="$PWD/.venv/bin/python"
-../scripts/run_pi_v2.sh --show-ai
+cd ~/release_tof_dual_v2
+bash v3/setup_hx711_dma.sh
+bash v3/run_v3_final.sh "https://URL-BACKEND-HIEN-TAI" --show-ai
 ```
 
-Thay cac duong dan mau bang duong dan thiet bi that. Neu camera 2 CSI: `export GATE_CSI=1` va bo qua `GATE_CAMERA`. Phim `s` in cart, `r` gia lap can giam cho REMOVE hien tai hoac su kien ke tiep (hieu luc 20 giay neu bam truoc), `q` thoat. Khi bam `r`, ung vien CAM2 truoc do bi xoa; hai camera tiep tuc chay, AI nghi it nhat `--remove-capture-seconds` (mac dinh 0.8 giay), cho ToF CLEAR va gioi han boi `--remove-capture-max-seconds` (mac dinh 2 giay). Sau do AI phan tich toan bo clip, chon frame san pham gan tay tot nhat co frame lan can xac nhan, va doi chieu CAM0 truoc/sau cung gio backend truoc khi REMOVE. Su kien khong timeout trong luc phan tich clip. FPS capture phu thuoc driver; `--status-log` va dong `CAM2 r CLIP` do toc do thuc te. Giao dien frontend hien co can co active session truoc khi Pi khoi dong.
+Không truyền URL vào `v3/run_v3.sh` vẫn chạy V3 offline. Dừng V2 trước khi
+chạy V3; hai chương trình dùng chung phần cứng và nhật ký chờ ACK.
+Phần bên dưới mô tả V2 giữ lại để đối chiếu/quay lại.
 
-`--show-ai` mo hai cua so. Moi cua so hien video truc tiep va FPS capture ben trai; ben phai la frame **AI SNAPSHOT** cua su kien ToF gan nhat, co bounding box, nhan va diem tin cay. Snapshot co tuoi anh de tranh hieu nham la box theo doi truc tiep. Ket qua `LAST CONFIRMED: ADD/REMOVE` chi doi sau khi backend chap nhan; GM65 duoc ghi ro nguon. Khi khong co su kien ToF, AI khong chay va khong co box moi. Log `STATUS` 5 giay mac dinh tat; them `--status-log` chi khi can chan doan.
+[V3: hai camera + ba ToF trigger + một model](docs/V3_SINGLE_MODEL.md):
+runner riêng `v3/run_v3.sh`, AI realtime theo trigger, giữ kiểm cân/GM65/backend.
+Mặc định V3 chạy offline để thử hai camera/ToF/AI; thêm `--backend-url` khi
+cần bật giao dịch online.
 
-## Trang thai va gioi han
+Một camera toàn giỏ + một camera ngang, hai model TFLite, ba ToF, HX711 và GM65.
+Điểm chạy duy nhất: **pi/run_v2_3tof.sh** → **pi/gm65_tof_dual_online_v2.py**.
 
-- FPS tren cua so la FPS **capture**, khong phai FPS suy luan; preview gioi han 15 lan ve moi giay de tranh them tai. Neu bat `--status-log`, `AI0/AI2 /s` la tan suat suy luan thuc te. Muc tieu la phan hoi theo su kien nhanh, khong khang dinh AI 60 FPS. Camera USB da kiem tra chi cong bo 30 FPS.
-- Dong `EVENT <id> | ToF ENTER/CLEAR` chi bao co vat qua cam bien. Log `CAM2` hien ung vien AI, `CAM0` hien so luong truoc/sau va thay doi. Chi dong `XAC NHAN | DA THEM/DA XOA` sau phan hoi backend moi la giao dich da hoan tat. Neu khong du chung cu, log `CHUA XAC NHAN` hoac `KET THUC ... gio khong doi`.
-- Cac frame cua ca hai camera duoc giu khi AI dang ban. Model camera 0 khong chay dinh ky khi gio dung yen; no chi doc mau anh truoc/sau ToF. Khi `r` duoc bam, bo thu hinh luu tat ca frame CAM2 trong cua so capture, sau do AI moi chay tren clip; moi canh ToF cung giu toi da 10 frame burst (`--remove-burst-frames`). Hai model chay tuan tu tren CPU de tranh tranh chap bo nho/tai nguyen. Can benchmark tren Pi that truoc khi tang so frame trong burst, thread va do phan giai.
-- Mat backend thi dung giao dich moi; 1 giao dich chua co phan hoi duoc luu SQLite va gui lai cung `client_event_id`. Ban nay chua ho tro mua hang offline khi mat Wi-Fi.
-- Khong con `REVIEW HOLD`: neu bang chung mau thuan, Pi bao canh bao va khong sua gio, sau do tiep tuc nhan su kien moi. Backend pending khi mat mang van duoc luu SQLite va cho phan hoi truoc khi xu ly giao dich tiep theo.
-- Camera 0 lay toi da 3 mau "sau" cach nhau khi lan dau chua thay thay doi, nham tranh ket luan qua som luc tay/vat chua nam yen. Neu camera 2 thay san pham du so frame va gan tay nhung camera 0 khong thay doi, Pi bao canh bao.
-- Neu USB camera tra ve `No such device`, Pi tam dung giao dich, huy su kien ToF dang do, va thu mo lai camera moi giay. Sau khi co lai frame, cho bo dem am 1.1 giay roi moi nhan su kien moi; can thu lai thao tac dang do. Dung duong dan `/dev/v4l/by-id/...-video-index0` cho camera 2 de tranh `/dev/video2` doi so sau khi cam lai. Neu camera van mat, kiem tra cap USB, nguon va `dmesg -T | tail -n 50` tren Pi.
-- Bo khoa review co the de sot san pham neu camera 0 nhan dien sai. Ma frontend review/checkout khong nam trong repository nay; can them UI doi soat va chan checkout khi co canh bao truoc khi su dung thuong mai.
-- Vung nhin camera 0 co the bi che, vat giong nhau/chong len nhau co the lam sai so luong. Neu AI khong chac chan, dung GM65/nhan vien; khong suy dien can that tu phim `r`.
+## Thư mục
 
-## Kiem thu
+| Thư mục | Nội dung |
+|---|---|
+| `pi/` | Firmware, model, mapping và hiệu chuẩn cân |
+| `tests/` | Kiểm thử V2, không dùng chạy giỏ |
+| `tools/` | Chẩn đoán ToF/camera, benchmark AI và kiểm release |
+| `backend/` | API, database, session và giỏ được xác nhận |
+| `scripts/` | Khởi động backend trên Windows |
+| `docs/` | Lưu đồ, học code, debug và lịch sử dọn |
+
+[Lưu đồ từng file](docs/LUU_DO_FIRMWARE_V2.md) · [Học code](docs/HOC_CODE_SMARTCART_V2.md) ·
+[Đọc code để debug](docs/DOC_CODE_DE_DEBUG_V2.md) · [Các file đã dọn](docs/DON_DEP_V2.md).
+
+[Đồng bộ cân chuẩn từ SQL với Pi](docs/DONG_BO_CAN_SQL_V2.md): cấu hình sản phẩm, payload và bàn giao backend.
+[Cân chuẩn 10 sản phẩm theo số đo](docs/10_PRODUCT_WEIGHTS.md): đã cập nhật và xác minh trên server.
+[ADD nhanh bằng hai camera + cân SQL](docs/FAST_ADD_V2.md): điều kiện xác nhận, cập nhật Pi và đo latency.
+[Bản thử ADD 2/3](docs/FAST_ADD_2OF3.md): runner riêng, cân SQL ±5 g và một frame CAM0 hoặc CAM2; ít bằng chứng hơn V2 thường.
+[Popup khóa GM65 trên frontend](docs/GM65_FRONTEND_ANOMALY.md): API cảnh báo, điều kiện mở khóa và cập nhật Pi.
+[Quét REMOVE sớm và phím C](docs/GM65_REMOVE_VA_MO_KHOA.md): cân ổn định sớm, dừng AI khi quét mã và hủy giao dịch lỗi.
+[Cân HX711 nhanh và phục hồi tín hiệu](docs/HX711_NHAY_VA_ON_DINH.md): cụm mẫu mới, nhận tín hiệu chậm và công cụ đo cân trên Pi.
+
+## Chạy trên Pi
+
+Dùng virtualenv `~/smartcart-litert/.venv` đã cài các gói trong `pi/requirements.txt`:
 
 ```bash
-python -m unittest discover -s pi -p 'test_fusion_*.py' -v
-python pi/verify_release.py
+cd ~/release_tof_dual_v2/pi
+bash run_v2_3tof.sh "https://reflex-swipe-placidly.ngrok-free.dev" --show-ai
 ```
 
-Neu log idle cho thay camera 0 thap hon 30 FPS, dung chuong trinh V2 roi chay
-`python pi/probe_dual_camera_fps.py --cam0 /dev/video0 --cam2 /dev/video2`.
-Tool do tung camera va ca hai camera cung luc khi khong co AI hay cua so GUI;
-dong khoi dong in fourcc thuc te (vi du `MJPG` hoac `YUYV`).
+Runner dùng đường camera/scanner by-id đã cấu hình cho giỏ của bạn. `s` xem giỏ.
+**C/c hủy giao dịch chưa gửi và mở khóa lỗi**, giữ nguyên giỏ và phiên; đợi
+ACK tắt cảnh báo và ToF CLEAR. Không hủy POST đang chờ ACK hoặc bỏ kiểm tra
+giỏ trống của phiên mới.
+**Ctrl+C kết thúc phiên active, tạo giỏ server mới trống và tắt popup GM65** theo
+yêu cầu vận hành. Chờ `CTRL+C RESET OK` trước khi chạy lại. `q` thoát và giữ phiên.
+Lấy hết hàng vật lý ra trước khi bắt đầu giỏ mới; reset server không tare cân.
 
-Sau do thu tren Pi voi tung san pham: ADD, tay rong vao roi cam vat ra, cam 2 vat, che camera, quet sai barcode, mat backend ngay sau khi backend commit, va doi session. Xem them `docs/V2_EVENT_FLOW.md`.
+| Thiết bị | Cấu hình |
+|---|---|
+| CAM0 | `models/best_4.tflite`, confidence 0,90 |
+| CAM2 | `models/gate_v5_candidate.tflite`, confidence 0,80 |
+| Model CAM2 đối chiếu | `models/best_taycamvat.tflite` |
+| ToF | XSHUT BCM17/27/22, I2C 0x30/0x31/0x32, bất kỳ `<500 mm`; ENTER 2 / CLEAR 5 mẫu |
+| HX711 | DT BCM23/chân 16, SCK BCM24/chân 18; `hx711_calibration.json` |
+| Nhãn | `product_labels.py`: 10 sản phẩm + tay, đúng thứ tự metadata |
+| SKU | `ai_10products_mapping.json` nối class model với catalog backend |
+
+**gate_v5_candidate.tflite chưa có trong workspace Windows này.** Runner vẫn chọn model đó theo cấu hình bạn đang dùng trên Pi. Cần giữ/copy model hiện có trên Pi vào `pi/models/` khi triển khai. Để chủ động thử model đối chiếu, thêm `--gate-model models/best_taycamvat.tflite` vào lệnh trên.
+
+## Logic
+
+Camera/cân/ToF đọc liên tục; AI theo event. RAW ENTER chốt BEFORE và giỏ backend. CLEAR mở nhánh AFTER: tăng từ 10 g là hướng ADD, giảm từ 10 g là REMOVE. CAM0/CAM2 xác minh danh tính; mỗi Decision cập nhật một đơn vị.
+
+Danh tính chưa đủ thì khóa GM65 vô thời hạn. ADD phải nhấc ra-quét-đặt lại; REMOVE giữ ngoài. Chỉ gửi khi cân sau quét mới ổn định trong ±10 g mốc khóa, hướng đúng và ToF CLEAR. Kiểm phiên frontend trước POST; pending được retry cùng event/session. Giỏ chỉ thay sau accepted của backend.
+
+Nếu khách quét chủ động trong lúc lấy hàng, mã thuộc giỏ và cân giảm ổn định
+khớp SQL thì xác nhận REMOVE bằng barcode, dừng AI còn dư. Đường này dùng
+plateau mới sau CLEAR còn tươi, kiểm lại phần cứng và phiên trước POST.
+
+V2 có HX711 mặc định yêu cầu `expected_weight_g` và `weight_tolerance_g` hợp lệ từ
+`GET /api/v1/products`. Danh tính AI/GM65 phải khớp khối lượng một món trong dung sai SQL.
+AI gửi `verification_mode=fusion`; GM65 giữ `barcode_only` kèm delta HX711.
+Thiếu/sai cấu hình hoặc cân lệch thì giữ khóa GM65, không cập nhật giỏ.
+Catalog tự tải lại nền mỗi 30 s lúc rảnh/chờ GM65, không đổi giữa lúc AI đang quan sát event.
+`--allow-missing-product-weight` chỉ dành cho catalog cũ có cả hai trường chưa khai báo;
+không bỏ qua sai số của sản phẩm đã có cân chuẩn.
+
+**ADD nhanh bật mặc định với HX711:** thử 1 frame CAM0 BEFORE, 1 AFTER và 1 CAM2
+trong passage. CAM0 phải tăng đúng một món, CAM2 thấy cùng SKU gần tay, cân khớp SQL
+và số lượng phù hợp giỏ đã khóa. Kiểm lại cân/ToF/camera sau AI và trước POST.
+Đủ thì gửi ngay, không đợi bộ 3+3 frame; thiếu/mâu thuẫn thì dùng buffer hiện tại.
+Cache tái dùng detections của cùng frame. Thêm `--no-fast-add` để đối chiếu luồng cũ.
+CAM0 chạy song song với tìm CAM2; mặc định thử tối đa 3 ứng viên CAM2 và dừng sớm
+khi một frame đủ. HTTP giữ kết nối TLS riêng mỗi thread để giảm việc kết nối lại.
+Log latency tách thời gian GET kiểm phiên và POST quyết định.
+
+CAM0 chuẩn bị một ảnh AFTER trong lúc chờ cân ổn định nếu thấy hướng tăng tạm
+thời; hướng tạm thời chỉ dùng để lên lịch AI. Ảnh được dùng lại khi cân đã ổn
+định, đúng event/CLEAR và camera chưa kết nối lại. Khi CAM2 bổ sung đủ bằng
+chứng, đường nhanh xét cache ngay cả khi worker đồng thuận CAM0 chưa chạy hết;
+worker dừng giữa hai lượt inference sau khi có quyết định.
+Log `ẢNH | Món sát mép ảnh trước: ...; ảnh sau: ...` cho biết sản phẩm nào
+đang chặn đường nhanh. Món mới bị cắt hoặc che vẫn cần xác minh bổ sung/GM65.
+
+## Kiểm thử và công cụ
+
+Từ thư mục gốc, với Python đã cài dependency:
+
+```bash
+python -B -m unittest discover -s tests -p 'test_*.py'
+python -B tools/verify_runtime_layout.py
+```
+
+Dừng firmware trước khi chạy tool dùng cùng camera/GPIO. Trên Pi, từ thư mục gốc dự án:
+
+```bash
+source ~/smartcart-litert/.venv/bin/activate
+python tools/tof_i2c_three.py --xshut 17 27 22 --raw-only
+python tools/probe_dual_camera_fps.py --cam0 /dev/video0 --cam2 /dev/video2
+python tools/benchmark_add_inference.py --gate-model pi/models/gate_v5_candidate.tflite
+python tools/verify_release.py --gate-model pi/models/gate_v5_candidate.tflite
+```
+
+Backend chạy riêng, dùng `backend/requirements.txt`, `backend/.env.example`, `scripts/start_backend.ps1`.
+Frontend không nằm trong workspace; xem [bàn giao frontend](BAN_GIAO_FRONTEND_REALTIME.md).
+
+**Khi cập nhật Pi sau lần dọn này, copy cả bộ thư mục pi/ mới**, gồm các module vừa tách. Copy riêng main sẽ thiếu dependency. Giữ hiệu chuẩn, model đang dùng và database pending hiện có trên Pi.

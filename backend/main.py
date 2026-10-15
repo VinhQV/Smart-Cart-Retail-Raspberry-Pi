@@ -30,7 +30,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Smart Retail Cart API",
-    version="0.1.0",
+    version="0.3.0",
     description=(
         "Backend offline-first: luu SQLite truoc, sau do gui telemetry "
         "len ThingsBoard bang outbox co retry."
@@ -89,6 +89,16 @@ class CartDecisionIn(BaseModel):
     delta_weight_g: float | None = None
     weight_source: Literal["hx711", "simulated"] | None = None
     created_at_ms: int | None = Field(default=None, gt=0)
+    require_current_session: bool = False
+
+
+class CartAnomalyIn(BaseModel):
+    detected: bool
+    session_id: str | None = None
+    client_event_id: str | None = None
+    code: str | None = None
+    reason: str | None = None
+    message: str | None = None
 
 
 @app.get("/")
@@ -105,6 +115,8 @@ def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "database": database.description,
+        'cart_decision_contract':{'version':3,'current_session_guard':True,
+                                  'session_bound_anomaly':True,'idempotent_events':True},
         "thingsboard": {
             "enabled": settings.thingsboard_enabled,
             "configured": thingsboard_worker.client.configured,
@@ -160,6 +172,16 @@ def cart_decision(decision: CartDecisionIn) -> dict[str, Any]:
 @app.get("/api/v1/cart/{session_id}")
 def get_cart(session_id: str) -> dict[str, Any]:
     return database.cart_snapshot(session_id)
+
+
+@app.post('/api/iot/set-weight-anomaly')
+def set_weight_anomaly(data: CartAnomalyIn) -> dict[str,Any]:
+    return database.set_cart_anomaly(data.model_dump())
+
+
+@app.get('/api/iot/weight-anomaly')
+def get_weight_anomaly() -> dict[str,Any]:
+    return database.cart_anomaly()
 
 
 @app.get("/api/v1/thingsboard/status")

@@ -1,37 +1,22 @@
-# Testing and release checklist
+# Kiểm thử V2
 
-## Static and unit checks
-
-From the repository root:
+Từ thư mục gốc, Python đã cài dependency V2:
 
 ```bash
-python -m compileall backend pi
-cd pi
-python -m unittest -v test_online_presence.py
-python verify_release.py
+python -B -m unittest discover -s tests -p 'test_*.py'
+python -B tools/verify_runtime_layout.py
+python tools/verify_release.py --gate-model pi/models/gate_v5_candidate.tflite
 ```
 
-## Hardware-in-the-loop matrix
+Tests nằm trong tests/, dùng runtime_paths.py thêm pi/ vào import path. Test không đọc thiết bị thật.
+207 bài test qua sau phần đồng bộ cân SQL; `test_product_weight_contract.py` kiểm
+biên dung sai, số liệu không hợp lệ, mismatch/2 món, GM65 và payload fusion.
+`test_gm65_runner.py` kiểm catalog nền và khóa cân trong vòng main thật với thiết bị giả lập.
+Model candidate phải có thật trên bản triển khai; Windows hiện chỉ có best_4 và best_taycamvat.
 
-For each trained product, perform at least 30 independent add trials and 30 GM65 remove trials. Randomize product order and reset the scene between trials. Record:
-
-- accepted/rejected result;
-- predicted class and confidence;
-- end-to-end latency;
-- lighting condition;
-- occlusion condition;
-- whether the backend and frontend totals agree.
-
-Use `pi/benchmark_v1_plan.csv` as the trial plan and `pi/benchmark_v1.py` to collect structured results. Report measured values only; do not invent missing observations.
-
-## Release gate
-
-- [ ] Model hash on the Pi matches `pi/models/SHA256SUMS`.
-- [ ] No `.env`, password, token, database or customer image is tracked.
-- [ ] Backend `/health` returns HTTP 200.
-- [ ] Active session ID is the same on Pi and frontend.
-- [ ] All product mappings resolve to exactly one intended active SKU.
-- [ ] Add and remove trials meet the study's predefined accuracy and latency targets.
-- [ ] Restart/recovery and temporary network loss have been tested.
-- [ ] Exact Pi package versions are captured in a lock file.
-
+Thử trên Pi từng SKU với ADD/REMOVE nhanh/chậm; vật bị che; xếp lại; đưa vào rồi rút ra; hai món;
+barcode sai; quét chưa đặt lại; camera lỗi; mất mạng; đổi phiên frontend. Ghi cùng event_id:
+BEFORE/AFTER, spread/clock_faults, bằng chứng AI, accepted/rejected, CLEAR→backend và thời gian frontend render.
+Đối chiếu giỏ vật lý và backend sau mỗi lần. Dừng firmware trước khi chạy tool GPIO/camera.
+Thử cả SQL thiếu cân, sửa cân trong khi đang khóa, mã đúng nhưng cân sai, và
+response backend `weight_out_of_tolerance`. Kiểm giỏ không đổi ở các ca bị từ chối.

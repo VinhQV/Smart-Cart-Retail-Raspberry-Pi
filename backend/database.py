@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import time
 import uuid
@@ -252,6 +253,17 @@ class Database:
                     ended_at_ms {large_integer}
                 );
 
+                CREATE TABLE IF NOT EXISTS cart_anomalies (
+                    session_id TEXT PRIMARY KEY,
+                    detected INTEGER NOT NULL DEFAULT 0 CHECK(detected IN (0, 1)),
+                    client_event_id TEXT,
+                    code TEXT,
+                    reason TEXT,
+                    message TEXT,
+                    updated_at_ms {large_integer} NOT NULL,
+                    FOREIGN KEY(session_id) REFERENCES shopping_sessions(id)
+                );
+
                 CREATE TABLE IF NOT EXISTS sensor_events (
                     id {identity},
                     session_id TEXT,
@@ -441,6 +453,10 @@ class Database:
         session_id = str(uuid.uuid4())
         timestamp = now_ms()
         with self.connect() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            self._lock_session_order(connection)
+            last = connection.execute('SELECT MAX(started_at_ms) AS stamp FROM shopping_sessions').fetchone()
+            timestamp = max(timestamp,int(last['stamp'] or 0)+1)
             connection.execute(
                 "INSERT INTO shopping_sessions (id, status, started_at_ms) VALUES (?, 'active', ?)",
                 (session_id, timestamp),
@@ -465,7 +481,7 @@ class Database:
                 SELECT *
                 FROM shopping_sessions
                 WHERE status = 'active'
-                ORDER BY started_at_ms DESC
+                ORDER BY started_at_ms DESC, id DESC
                 LIMIT 1
                 """
             ).fetchone()
@@ -485,10 +501,59 @@ class Database:
             raise DomainError(409, "Phien mua hang khong con hoat dong")
         return row
 
+    @staticmethod
+    def _lock_session_order(connection):
+        # SQLite BEGIN IMMEDIATE already serializes writers. PostgreSQL needs
+        # a shared transaction lock for session creation and guarded decisions.
+        if connection.dialect == 'postgresql':
+            connection.execute('SELECT pg_advisory_xact_lock(835704231)')
+
+    @staticmethod
+    def _current_session_id(connection):
+        row = connection.execute("SELECT id FROM shopping_sessions WHERE status = 'active' "
+                                 'ORDER BY started_at_ms DESC, id DESC LIMIT 1').fetchone()
+        return str(row['id']) if row else None
+
+    def set_cart_anomaly(self, data):
+        with self.connect() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            self._lock_session_order(connection)
+            active = self._current_session_id(connection)
+            if active is None:
+                raise DomainError(404,'Chua co phien mua hang dang hoat dong')
+            if data.get('session_id') is not None and str(data['session_id']) != active:
+                raise DomainError(409,'Canh bao thuoc phien cu; khong thay doi phien moi')
+            detected = bool(data['detected'])
+            connection.execute('''INSERT INTO cart_anomalies
+                (session_id,detected,client_event_id,code,reason,message,updated_at_ms)
+                VALUES(?,?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET
+                detected=excluded.detected,client_event_id=excluded.client_event_id,
+                code=excluded.code,reason=excluded.reason,message=excluded.message,
+                updated_at_ms=excluded.updated_at_ms''',
+                (active,int(detected),data.get('client_event_id'),data.get('code'),
+                 data.get('reason'),data.get('message'),now_ms()))
+            return {'success':True,'data':self._anomaly_snapshot(connection,active)}
+
+    @staticmethod
+    def _anomaly_snapshot(connection,session_id):
+        row = connection.execute('SELECT * FROM cart_anomalies WHERE session_id = ?',
+                                 (session_id,)).fetchone()
+        result = dict(row) if row else {'session_id':session_id,'detected':0}
+        result['detected'] = result['hasUnscannedProduct'] = bool(result['detected'])
+        return result
+
+    def cart_anomaly(self):
+        with self.connect() as connection:
+            active = self._current_session_id(connection)
+            if active is None:
+                raise DomainError(404,'Chua co phien mua hang dang hoat dong')
+            return {'success':True,'data':self._anomaly_snapshot(connection,active)}
+
     def complete_session(self, session_id: str) -> dict[str, Any]:
         timestamp = now_ms()
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            self._lock_session_order(connection)
             self._require_active_session(connection, session_id)
             connection.execute(
                 "UPDATE shopping_sessions SET status = 'completed', ended_at_ms = ? WHERE id = ?",
@@ -596,12 +661,14 @@ class Database:
         # Cac cot cu trong cart_events dang NOT NULL. Dung gia tri mo ta ro
         # "not_used" thay vi gia mao ket qua AI/can trong che do barcode_only.
         stored_ai_class = ai_class or "not_used"
-        stored_ai_confidence = ai_confidence if ai_confidence is not None else 0.0
-        stored_delta_weight_g = delta_weight_g if delta_weight_g is not None else 0.0
+        stored_ai_confidence = ai_confidence if ai_confidence is not None and math.isfinite(ai_confidence) else 0.0
+        stored_delta_weight_g = delta_weight_g if delta_weight_g is not None and math.isfinite(delta_weight_g) else 0.0
         stored_weight_source = weight_source or verification_mode
 
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            if decision.get('require_current_session'):
+                self._lock_session_order(connection)
             if client_event_id:
                 cached_row = connection.execute(
                     """
@@ -622,6 +689,20 @@ class Database:
             ).fetchone()
 
             reasons: list[str] = []
+            if (decision.get('require_current_session') and
+                    self._current_session_id(connection) != str(session_id)):
+                reasons.append('frontend_session_changed')
+            if action not in ('add','remove'):
+                reasons.append('invalid_action')
+            if verification_mode not in ('fusion','ai_only','barcode_only'):
+                reasons.append('invalid_verification_mode')
+            if decision.get('require_current_session'):
+                if verification_mode not in ('fusion','barcode_only'):
+                    reasons.append('weight_verification_required')
+                if weight_source != 'hx711':
+                    reasons.append('hx711_required')
+                if delta_weight_g is None:
+                    reasons.append('weight_missing')
             if product is None:
                 reasons.append("unknown_barcode")
             elif verification_mode in ("fusion", "ai_only"):
@@ -631,18 +712,35 @@ class Database:
                     reasons.append("ai_class_mismatch")
                 if ai_confidence is None:
                     reasons.append("ai_confidence_missing")
+                elif not math.isfinite(ai_confidence) or not 0 <= ai_confidence <= 1:
+                    reasons.append('ai_confidence_invalid')
                 elif ai_confidence < self.ai_threshold:
                     reasons.append("ai_confidence_below_threshold")
 
+            # GM65 xac nhan danh tinh, khong duoc bo qua can HX711 da gui.
+            # Barcode-only cu khong co delta van duoc giu cho cac client cu.
+            if product is not None:
                 expected = product["expected_weight_g"]
                 tolerance = product["weight_tolerance_g"]
-                if verification_mode == "fusion" and expected is not None and tolerance is not None:
+                verify_weight = (verification_mode == "fusion" or
+                                 verification_mode == "barcode_only" and
+                                 (decision.get('require_current_session') or
+                                  weight_source == "hx711" and delta_weight_g is not None))
+                if verify_weight and decision.get('require_current_session'):
+                    if expected is None or tolerance is None:
+                        reasons.append('product_weight_missing')
+                    elif not (math.isfinite(expected) and expected > 0 and
+                              math.isfinite(tolerance) and tolerance >= 0):
+                        reasons.append('product_weight_invalid')
+                if verify_weight and expected is not None and tolerance is not None:
                     if delta_weight_g is None:
                         reasons.append("weight_missing")
                     elif abs(abs(delta_weight_g) - expected) > tolerance:
                         reasons.append("weight_out_of_tolerance")
 
             if delta_weight_g is not None:
+                if not math.isfinite(delta_weight_g):
+                    reasons.append('weight_invalid')
                 if action == "add" and delta_weight_g <= 0:
                     reasons.append("weight_direction_mismatch")
                 if action == "remove" and delta_weight_g >= 0:
@@ -782,11 +880,14 @@ class Database:
             (session_id,),
         ).fetchall()
         items = [dict(row) for row in rows]
+        anomaly = self._anomaly_snapshot(connection,session_id)
         return {
             "session_id": session_id,
             "items": items,
             "total_quantity": sum(int(item["quantity"]) for item in items),
             "total_vnd": sum(int(item["line_total_vnd"]) for item in items),
+            'hasUnscannedProduct':anomaly['hasUnscannedProduct'],
+            'weight_anomaly':anomaly,
         }
 
     def cart_snapshot(self, session_id: str) -> dict[str, Any]:

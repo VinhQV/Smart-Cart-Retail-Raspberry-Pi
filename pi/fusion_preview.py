@@ -6,7 +6,7 @@ import unicodedata
 import cv2
 import numpy as np
 
-from gm65_ai_hand_flow import CLASS_NAMES_11
+from product_labels import CLASS_NAMES_11
 
 
 def display_text(value):
