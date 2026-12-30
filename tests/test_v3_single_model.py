@@ -59,6 +59,63 @@ def wait_for(predicate):
 
 
 class OwnerTest(unittest.TestCase):
+    def test_realtime_requires_accepted_enter_before_inference(self):
+        owner, detector, _ = self.owner(appearance_live=True)
+        sensor = tof(); sensor.gate.present = True
+        owner.bind(Camera(1), Camera(2), sensor)
+        time.sleep(.04)
+        self.assertEqual(len(detector.calls), 1)  # Warmup only, no accepted turn.
+        owner.begin_live(time.monotonic(), 1)
+        self.assertTrue(wait_for(lambda: not owner.results.empty()))
+
+    def test_stop_is_latched_even_while_tof_remains_present(self):
+        owner, detector, _ = self.owner()
+        sensor = tof(); sensor.gate.present = True
+        owner.bind(Camera(1), Camera(2), sensor)
+        self.assertTrue(wait_for(lambda: len(detector.calls) >= 2))
+        owner.stop_live()
+        self.assertTrue(wait_for(lambda: not owner.live_inflight))
+        owner.drain()
+        count = len(detector.calls)
+        time.sleep(.04)
+        self.assertEqual(len(detector.calls), count)
+        self.assertTrue(owner.live_complete())
+        owner.begin_live(time.monotonic(), 2)
+        self.assertTrue(wait_for(lambda: not owner.results.empty()))
+
+    def test_inflight_previous_turn_result_is_discarded_after_new_enter(self):
+        started, release = threading.Event(), threading.Event()
+        detector = Detector()
+        original = detector.detect
+        def blocked(image):
+            if int(image[0, 0, 0]) == 7:
+                started.set()
+                release.wait(1.)
+            return original(image)
+        detector.detect = blocked
+        owner = SingleModelOwner(lambda: detector, ['product', 'tay'])
+        self.addCleanup(owner.close)
+        self.addCleanup(release.set)
+        owner.begin_live(time.monotonic(), 1)
+        owner.bind(Camera(7), Camera(8), tof())
+        self.assertTrue(started.wait(1.))
+        owner.begin_live(time.monotonic(), 2)
+        owner.stop_live()
+        release.set()
+        self.assertTrue(wait_for(lambda: not owner.live_inflight))
+        self.assertEqual(owner.drain(), [])
+
+    def test_completed_queued_previous_turn_results_are_discarded_on_drain(self):
+        owner, _, _ = self.owner()
+        owner.begin_live(time.monotonic(), 1)
+        sensor = tof(); sensor.gate.present = True
+        owner.bind(Camera(1), Camera(2), sensor)
+        self.assertTrue(wait_for(lambda: not owner.results.empty()))
+        owner.begin_live(time.monotonic(), 2)
+        owner.stop_live()
+        self.assertTrue(wait_for(lambda: not owner.live_inflight))
+        self.assertFalse(any(row.token != 2 for row in owner.drain()))
+
     def test_stop_latest_tail_after_clear_does_not_start_extra_empty_invokes(self):
         owner,detector,_ = self.owner(tail_seconds=.5)
         sensor = tof(); sensor.gate.present = True

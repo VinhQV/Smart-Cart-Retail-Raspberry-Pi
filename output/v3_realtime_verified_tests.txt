@@ -1,0 +1,6 @@
+Python 3.12, Windows, simulated hardware and fixture calibration
+python -B -m unittest discover -s tests -p test_*.py
+
+Ran 726 tests in 24.955s
+
+OK

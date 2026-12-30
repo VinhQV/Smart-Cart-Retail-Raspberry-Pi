@@ -85,8 +85,11 @@ class Harness:
             port='',baud=9600,dedupe_seconds=2.)
         self.actor=BackendActor(self.config,request=self.request)
         self.scanner,self.alarm=Scanner(),Alarm()
+        self.beeps=[]
+        self.buzzer=SimpleNamespace(notify=lambda session,event:self.beeps.append((session,event)))
         self.log=[];self.online=FinalOnline(self.config,NAMES,-400000.,actor=self.actor,
-            scanner=self.scanner,anomaly=self.alarm,log=self.log.append,clock=lambda:self.now)
+            scanner=self.scanner,anomaly=self.alarm,log=self.log.append,clock=lambda:self.now,
+            buzzer=self.buzzer)
         test.addCleanup(self.close)
         self.local=self.new_local();self.number=0
 
@@ -172,6 +175,26 @@ class Harness:
 
 
 class FinalTest(unittest.TestCase):
+    def test_scan_reason_preserves_local_failure_and_wrong_label_sql_details(self):
+        h = Harness(self); h.begin(self)
+        h.change(self, 39.1, 'CAFEG7')
+        self.assertEqual(h.online.state, 'scan')
+        diagnostic = next(row for row in h.log if row.startswith('V3 FINAL DIAG |'))
+        self.assertIn('reason=weight_out_of_tolerance', diagnostic)
+        self.assertIn('AI=CAFEG7', diagnostic)
+        self.assertIn('delta=+39.1 g', diagnostic)
+        self.assertIn('SQL=CAFEG7:62.5 +/- 5.0 g', diagnostic)
+        self.assertFalse(h.posts)
+
+    def test_local_vietnamese_reason_is_not_replaced_by_generic_unconfirmed(self):
+        h = Harness(self); h.begin(self)
+        outcome = h.change(self, 39.1, identified=False, clear=True)
+        reason = 'Hai góc/khung hình nhận diện khác sản phẩm'
+        h.online.proof = replace(outcome, reason=reason)
+        h.online._scan_hold(reason, h.now)
+        self.assertTrue(any(row.startswith('V3 FINAL |') and reason in row for row in h.log))
+        self.assertFalse(h.posts)
+
     def test_preflight_overlaps_reads_but_checks_session_after_both(self):
         h=Harness(self);h.ready(self)
         products_started=threading.Event();cart_started=threading.Event()
@@ -279,6 +302,8 @@ class FinalTest(unittest.TestCase):
         self.assertEqual(h.online.accepted,{'add':5,'remove':5})
         self.assertEqual(len(h.posts),10)
         self.assertEqual(len({p['client_event_id'] for p in h.posts}),10)
+        self.assertEqual(len(h.beeps),10)
+        self.assertEqual(len(set(h.beeps)),10)
 
     def test_lost_ack_blocks_next_passage_and_retries_same_payload_once(self):
         h=Harness(self);h.begin(self);h.lose_ack=True
@@ -287,15 +312,18 @@ class FinalTest(unittest.TestCase):
         self.assertFalse(h.online.can_enter)
         self.assertEqual(h.online.accepted['add'],0)
         self.assertEqual(h.db.cart_snapshot(h.session)['total_quantity'],1)
+        self.assertEqual(h.beeps,[])
         self.assertFalse(h.online.cancel(h.tracker,h.now,True,True))
         h.until(self,lambda:h.online.state=='release',clear=False)
         self.assertEqual(h.posts[0],h.posts[1])
         self.assertEqual(h.db.cart_snapshot(h.session)['total_quantity'],1)
         self.assertEqual(h.online.accepted['add'],1)
+        self.assertEqual(len(h.beeps),1)
 
     def test_sql_mass_mismatch_goes_to_gm65_without_any_post(self):
         h=Harness(self);h.begin(self);h.change(self,39.1,'sua Vina')
         self.assertEqual(h.online.state,'scan');self.assertFalse(h.posts)
+        self.assertEqual(h.beeps,[])
         self.assertEqual(h.online.scan_coordinator.event.pending_scan[1],None)
 
     def test_mismatched_ack_cart_keeps_journal_until_valid_duplicate_ack(self):
@@ -352,6 +380,7 @@ class FinalTest(unittest.TestCase):
         self.assertEqual(h.posts[-1]['verification_mode'],'barcode_only')
         self.assertNotIn('ai_class',h.posts[-1])
         self.assertAlmostEqual(h.posts[-1]['delta_weight_g'],39.1)
+        self.assertEqual(len(h.beeps),1)
 
     def test_early_gm65_remove_skips_ai_but_keeps_fresh_weight_and_clear(self):
         h=Harness(self,{'BIMBIMPOCA':1});h.begin(self)
@@ -362,6 +391,7 @@ class FinalTest(unittest.TestCase):
         h.online.edge('clear',h.now);h.ready(self)
         self.assertEqual(h.online.accepted['remove'],1)
         self.assertEqual(h.posts[-1]['verification_mode'],'barcode_only')
+        self.assertEqual(len(h.beeps),1)
 
     def test_adc_reset_before_post_invalidates_proof(self):
         h=Harness(self);h.begin(self);h.change(self,39.1,'BIMBIMPOCA')
@@ -411,6 +441,32 @@ class FinalTest(unittest.TestCase):
         for _ in range(25):h.step()
         self.assertFalse(h.online.can_enter)
         h.alarm.acks=True;h.ready(self)
+
+    def test_unknown_item_cancel_requires_removal_clear_and_stable_scale(self):
+        h=Harness(self);h.begin(self);h.change(self,45.,identified=False)
+        self.assertIn('bấm C',h.online.status)
+        self.assertFalse(h.online.cancel(h.tracker,h.now,True,True))
+        h.raw=-400000
+        self.assertFalse(h.online.cancel(h.tracker,h.now,True,True))
+        for _ in range(22):h.step(clear=False)
+        self.assertFalse(h.online.cancel(h.tracker,h.now,False,True))
+        self.assertFalse(h.online.cancel(h.tracker,h.now,True,False))
+        h.scanner.codes.append((CODES['BIMBIMPOCA'],h.now))
+        self.assertTrue(h.online.cancel(h.tracker,h.now,True,True))
+        self.assertFalse(h.scanner.codes)
+        h.ready(self)
+        self.assertEqual(h.online.cart_counts(),Counter())
+        self.assertFalse(h.posts)
+        self.assertFalse(h.beeps)
+        self.assertEqual(h.online.offset,-400000.)
+
+    def test_sql_tolerance_cannot_override_known_physical_cancel_baseline(self):
+        h=Harness(self,{'BIMBIMPOCA':3});h.begin(self)
+        h.change(self,20.,identified=False)
+        # 3 x 5 g + 10 g SQL tolerance would otherwise admit this extra item.
+        self.assertTrue(h.online._physical_cart_matches(h.tracker,h.now))
+        self.assertFalse(h.online.cancel(h.tracker,h.now,True,True))
+        self.assertFalse(h.posts)
 
     def test_stale_scan_from_before_enter_cannot_bind_to_new_passage(self):
         h=Harness(self,{'BIMBIMPOCA':1});h.begin(self)

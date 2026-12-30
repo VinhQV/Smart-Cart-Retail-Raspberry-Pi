@@ -66,7 +66,8 @@ class LocalResult:
                  transient_clear_seconds=0., weight_guided=False, product_only=False,
                  confirm_while_trigger=False, verify_product_weight=True,
                  min_identity_frames=2, require_both_views=True,
-                 retain_add_candidates=False, reuse_confirmed_baseline=False):
+                 retain_add_candidates=False, reuse_confirmed_baseline=False,
+                 recovery_grace=None):
         if isinstance(min_identity_frames,bool) or min_identity_frames not in (1,2):
             raise ValueError('Identity frames must be 1 or 2')
         self.weights, self.confidence = weights, confidence
@@ -85,6 +86,7 @@ class LocalResult:
         self.require_both_views = require_both_views
         self.retain_add_candidates = retain_add_candidates
         self.reuse_confirmed_baseline = reuse_confirmed_baseline
+        self.recovery_grace = recovery_grace
         self.committed_baseline = None
         self.await_clear = False
         self.event = None
@@ -127,6 +129,9 @@ class LocalResult:
             plateau.stamp if valid else None,event.clear_at,label,
             event.labels.get(label,0.), reading.direction if reading else None,
             reading.delta_g if reading else None,identified,reason)
+        labels = ', '.join(f'{name}:{score:.3f}' for name, score in event.labels.items()) or 'none'
+        print(f'V3 LOCAL | #{event.number} | elapsed={now-event.started:.3f}s | '
+              f'identified={identified} | labels={labels} | reason={reason}', flush=True)
 
     def remember_ready(self, tracker, now):
         plateau = tracker.current(now)
@@ -448,7 +453,16 @@ class LocalResult:
                     return self.status
         candidate = (f"{next(iter(event.labels))} | " if len(event.labels) == 1 else "")
         self.status = "CHƯA XÁC NHẬN: " + candidate + (reason or "Chờ dữ liệu")
-        if (terminal_weight_fault and tof_clear) or (event.clear_at is not None and now-event.clear_at >= self.timeout):
+        # Once every bounded recovery job has finished, an additional fixed
+        # eight-second wait cannot create visual evidence. Do not cut short a
+        # pending invoke, unstable load, late landing, or an obstructed ToF.
+        exhausted = (self.recovery_grace is not None and recovery_complete
+                     and event.clear_at is not None and tof_clear
+                     and now-event.clear_at >= self.recovery_grace
+                     and tracker.healthy(now)
+                     and tracker.current(now, since=event.started) is not None
+                     and reading is not None and reading.direction in ('add', 'remove'))
+        if (terminal_weight_fault and tof_clear) or exhausted or (event.clear_at is not None and now-event.clear_at >= self.timeout):
             self._outcome(event,tracker,now,reason or 'insufficient_evidence',reading=reading)
             self.event = None
             return self.status

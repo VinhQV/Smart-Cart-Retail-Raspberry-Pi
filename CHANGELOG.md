@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-30 - V3 Final
+
+- Gắn kết quả AI với lượt đang xử lý, loại ảnh cũ và cải thiện chẩn đoán GM65.
+- Thêm còi xác nhận sau ACK, tùy chọn đọc pin UPS 2S và phím C để hủy lượt chưa xác nhận.
+- Bổ sung công cụ đọc log, ghi dữ liệu thử nghiệm và kiểm tra cảm biến ToF.
+- Chỉ nạp LiteRT khi khởi tạo bộ nhận diện để chạy kiểm thử giả lập trên máy phát triển.
+
 ## 2026-10-15 - Giảm thời gian kiểm máy chủ trong V3 Final
 
 - Chạy đồng thời GET catalog và GET cart ở preflight, giữ GET kiểm phiên

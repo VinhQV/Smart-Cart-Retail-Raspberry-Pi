@@ -32,14 +32,26 @@ class LiveFramePicker:
             return None  # Do not invoke again on adjacent duplicate evidence.
         # Bounded CPU work even with a large configured ring. Capture and HX711
         # run independently; the interpreter owner scores between invocations.
-        if len(frames) > 16:
-            frames = [frames[index] for index in np.linspace(0,len(frames)-1,16,dtype=int)]
-        def rank(packet):
+        if len(frames) > 6:
+            # Keep three recent exposures plus three points across the older
+            # window. The full passage buffer still retains brief appearances
+            # for recovery; live inference must not rescore 16 images per call.
+            older = frames[:-3]
+            frames = [older[index] for index in np.linspace(0,len(older)-1,3,dtype=int)] + frames[-3:]
+        def quality(packet):
             key = (source,packet.sequence,packet.stamp)
             if key not in self.cache:
                 self.cache[key] = quality_from_gray(thumbnail(packet.frame),self.references[source])
                 while len(self.cache) > 128:
                     self.cache.popitem(last=False)
-            moving,exposure,detail,area = self.cache[key]
-            return moving,exposure >= .6,detail,area,packet.stamp
-        return max(frames,key=rank)
+            return self.cache[key]
+        scored = [(packet, quality(packet)) for packet in frames]
+        best_detail = max((q[2] for _, q in scored if q[0] and q[1] >= .6), default=0.)
+        def rank(item):
+            packet, (moving, exposure, detail, area) = item
+            # Prefer recency among images within 20% of the best detail score.
+            # A genuinely blurred/occluded new view cannot displace a clear
+            # earlier package merely because its timestamp is newer.
+            recency = -int(max(0.,latest.stamp-packet.stamp)/.20)
+            return moving,exposure >= .6,detail >= best_detail*.8,recency,detail,area,packet.stamp
+        return max(scored,key=rank)[0]

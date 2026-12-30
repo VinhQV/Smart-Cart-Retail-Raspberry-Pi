@@ -7,10 +7,10 @@ import zipfile
 from verify_v3_final import verify
 
 ROOT=Path(__file__).resolve().parents[1]
-OUTPUT=ROOT/'output/v3_final_model_20261014.zip'
+OUTPUT=ROOT/'output/v3_final_realtime_20261030.zip'
 
 
-def build(*, output=OUTPUT, validation=None, build_name='integrated_final_model_20261014'):
+def build(*, output=OUTPUT, validation=None, build_name='final_realtime_20261030'):
     output=Path(output).resolve()
     sources=[p for p in (ROOT/'v3').iterdir() if p.is_file() and p.suffix in {'.py','.sh','.c','.json'}]
     sources += list((ROOT/'pi').glob('*.py'))
@@ -21,9 +21,12 @@ def build(*, output=OUTPUT, validation=None, build_name='integrated_final_model_
         'scripts/start_backend.ps1','tools/verify_v3_final.py','tools/build_v3_final.py',
         'tests/hx711_native_test.c','README.md')]
     sources += list((ROOT/'docs').glob('V3*.md'))
+    sources += list((ROOT/'v3').glob('*.md'))
+    sources += [ROOT/'VERSION', ROOT/'tools/v3_readable_log.py', ROOT/'tools/v3_research.py',
+                ROOT/'tools/v3_research_report.py', ROOT/'tools/v3_research_workbook.mjs']
     sources += [ROOT/'docs/DONG_BO_CAN_SQL_V2.md',ROOT/'docs/GM65_FRONTEND_ANOMALY.md']
     validation=(Path(validation).resolve() if validation is not None
-                else ROOT/'output/v3_final_model_verified_tests.txt')
+                else ROOT/'output/v3_realtime_verified_tests.txt')
     if not validation.is_file() or '\nOK\n' not in validation.read_text(encoding='utf-8'):
         raise ValueError('Full test log must end successfully before release packaging')
     sources.append(validation)
@@ -81,6 +84,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,default=OUTPUT)
     parser.add_argument('--validation',type=Path)
-    parser.add_argument('--build-name',default='integrated_final_model_20261014')
+    parser.add_argument('--build-name',default='final_realtime_20261030')
     args=parser.parse_args()
     build(output=args.output,validation=args.validation,build_name=args.build_name)

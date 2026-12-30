@@ -27,6 +27,7 @@ class LiveResult:
     rows: tuple
     completed_at: float
     inference_seconds: float
+    token: object = None
 
 
 class CartAdapter:
@@ -80,6 +81,9 @@ class SingleModelOwner:
         self.crop_references = {}
         self.retry_cache = OrderedDict()
         self.active_until = 0.
+        # Realtime is armed by an accepted ENTER, not merely the electrical
+        # ToF level (which can remain present during GM65 or a backend POST).
+        self.live_enabled = not appearance_live
         self.live_inflight = False
         self.next_camera = 0
         self.last_log = {}
@@ -99,10 +103,12 @@ class SingleModelOwner:
 
     def extend_live(self, until):
         with self.lock:
+            self.live_enabled = True
             self.active_until = max(self.active_until, until)
 
     def begin_live(self, stamp, token):
         with self.lock:
+            self.live_enabled = True
             if token != self.live_turn:
                 self.live_turn = token
                 references = {}
@@ -122,6 +128,7 @@ class SingleModelOwner:
 
     def stop_live(self):
         with self.lock:
+            self.live_enabled = False
             self.active_until = 0.
 
     def live_complete(self):
@@ -207,6 +214,7 @@ class SingleModelOwner:
         with self.lock:
             reset = self.picker_reset
             self.picker_reset = None
+            token = self.live_turn
         if self.live_picker and (reset is not None or present and not self.last_present and self.live_turn is None):
             self.live_picker.reset(*reset) if reset is not None else self.live_picker.reset(now)
             self.last_live_stamp.clear()
@@ -216,6 +224,8 @@ class SingleModelOwner:
                 self.active_until = 0.
             return None
         with self.lock:
+            if not self.live_enabled:
+                return None
             if present:
                 self.active_until = max(self.active_until, now + self.tail_seconds)
             if now >= self.active_until:
@@ -245,11 +255,15 @@ class SingleModelOwner:
                 if packet is None:
                     continue
                 self.last_live_stamp[source] = packet.stamp
-            self.last_sequence[source] = (packet.sequence, packet.stamp)
-            self.next_camera = 1 - index
             with self.lock:
+                # Picking happens outside the lock. ENTER/stop may have
+                # arrived while quality was being computed.
+                if token != self.live_turn or not self.live_enabled:
+                    return None
+                self.last_sequence[source] = (packet.sequence, packet.stamp)
+                self.next_camera = 1 - index
                 self.live_inflight = True
-            return source, packet
+            return source, packet, token
         return None
 
     def _run(self):
@@ -290,21 +304,25 @@ class SingleModelOwner:
                 if candidate is None:
                     self.halt.wait(.005)
                     continue
-                source, packet = candidate
+                source, packet, token = candidate
                 start = time.monotonic()
                 rows = self._infer(detector, packet.frame)
                 completed = time.monotonic()
-                result = LiveResult(source, packet, rows, completed, completed - start)
-                try:
-                    self.results.put_nowait(result)
-                except queue.Full:
-                    try:
-                        self.results.get_nowait()
-                    except queue.Empty:
-                        pass  # The transaction loop drained it concurrently.
-                    self.results.put_nowait(result)
+                result = LiveResult(source, packet, rows, completed, completed - start, token)
                 with self.lock:
+                    current = token == self.live_turn
+                    if current:
+                        try:
+                            self.results.put_nowait(result)
+                        except queue.Full:
+                            try:
+                                self.results.get_nowait()
+                            except queue.Empty:
+                                pass  # The transaction loop drained it concurrently.
+                            self.results.put_nowait(result)
                     self.live_inflight = False
+                if not current:
+                    continue
                 if completed - self.last_log.get(source, float('-inf')) >= self.log_interval:
                     self.last_log[source] = completed
                     products = ", ".join(f"{self.names[class_id]} {score:.2f}"
@@ -312,7 +330,7 @@ class SingleModelOwner:
                     print(f"V3 LIVE | {'CAM0' if source == 'cart' else 'CAM2'} | {products} | "
                           f"AI {result.inference_seconds*1000:.0f}ms | "
                           f"capture->result {(completed-packet.stamp)*1000:.0f}ms"
-                          + (f" | ring frame={packet.sequence} | pick {self.last_pick_ms.get(source,0):.1f}ms"
+                          + (f" | ring frame={packet.sequence} | turn={token} | pick {self.last_pick_ms.get(source,0):.1f}ms"
                              if self.live_picker else ''),flush=True)
         except Exception as exc:
             self.error = f"V3 inference failed: {exc}"
@@ -338,7 +356,10 @@ class SingleModelOwner:
         rows = []
         while True:
             try:
-                rows.append(self.results.get_nowait())
+                result = self.results.get_nowait()
+                with self.lock:
+                    if result.token == self.live_turn:
+                        rows.append(result)
             except queue.Empty:
                 return rows
 

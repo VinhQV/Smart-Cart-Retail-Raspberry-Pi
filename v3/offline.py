@@ -42,6 +42,8 @@ def arguments(argv, common):
     parser.add_argument("--tof-clear", type=int, default=5)
     parser.add_argument("--tof-poll", type=float, default=.05)
     parser.add_argument("--show-ai", action="store_true")
+    parser.add_argument('--ups-battery', action='store_true',
+                        help='Read Waveshare 2S UPS HAT at 0x42 on shared ToF I2C')
     parser.add_argument("--trace-passages", action="store_true", help="Log baseline and accepted identity evidence")
     parser.add_argument("--save-failed-clips", action="store_true", help="Save up to 20 failed passages for diagnosis")
     parser.add_argument("--debug-dir", type=Path,
@@ -153,7 +155,7 @@ def render(source, snapshot, sample, state, now, confidence, result_text="", wei
 
 def main(args, runtime):
     online_config = getattr(args,'online_config',None)
-    print('V3 BUILD | '+('integrated_final_model_20261014' if online_config else 'reliable_candidate_20261013'),flush=True)
+    print('V3 BUILD | '+('final_realtime_20261030' if online_config else 'reliable_candidate_20261013'),flush=True)
     realtime = args.ai_policy == 'realtime'
     buffered = args.ai_policy in ('selected','realtime')
     print(("V3 FINAL | 2 camera + 3 ToF + 1 model | AI realtime + HX711 + SQL + GM65 + backend"
@@ -187,7 +189,8 @@ def main(args, runtime):
                                  verify_product_weight=not realtime,
                                  min_identity_frames=args.identity_frames,
                                  require_both_views=not (realtime and args.identity_frames == 1),
-                                 retain_add_candidates=realtime,reuse_confirmed_baseline=realtime)
+                                 retain_add_candidates=realtime,reuse_confirmed_baseline=realtime,
+                                 recovery_grace=1. if realtime else None)
             scale = (ProcessScale(args.weight_calibration, clock_backend=args.weight_clock, cpu=scale_cpu)
                      if args.weight_reader == "process"
                      else HX711Worker(args.weight_calibration))
@@ -208,12 +211,24 @@ def main(args, runtime):
                FastToFWorker(args.tof_max_mm,args.tof_clear,args.capture_poll,
                              args.tof_xshut_gpios,args.tof_mode,args.tof_budget_us,hits=args.tof_hits))
         stack.callback(tof.close)
+        if args.ups_battery:
+            from ups_battery import BatteryMonitor
+            battery = BatteryMonitor(tof.i2c)
+            stack.callback(battery.close)
         runtime.bind(*cameras, tof)
         stack.callback(runtime.close)
         online = None
         if online_config:
             from final_online import FinalOnline
-            online = FinalOnline(online_config,names,offset)
+            buzzer = None
+            if not getattr(online_config, 'no_buzzer', False):
+                from buzzer import TransactionBuzzer
+                pin = getattr(online_config, 'buzzer_gpio', 11)
+                if pin in (int(calibration['dt_pin']), int(calibration['sck_pin'])):
+                    raise ValueError('Buzzer GPIO conflicts with HX711 calibration pins')
+                buzzer = TransactionBuzzer(pin, getattr(online_config, 'buzzer_seconds', .12))
+                stack.callback(buzzer.close)
+            online = FinalOnline(online_config,names,offset,buzzer=buzzer)
             stack.callback(online.close)
             stack.enter_context(online.ctrl_c_reset())
             print('V3 FINAL | C: hủy lượt chưa gửi sau khi khôi phục giỏ | S: xem giỏ | Ctrl+C: reset phiên',flush=True)
@@ -411,10 +426,13 @@ def main(args, runtime):
                                f"{'ổn định' if plateau else 'đang dao động'}" if fresh and shown_raw is not None
                                else "Cân: chờ đủ mẫu mới" if fresh else "Cân: chưa có mẫu mới")
                 message = (result.tick(scale.tracker,now,tof.is_clear(),
-                    recovery_complete=passage.exhausted(now) if passage else runtime.live_complete())
+                    recovery_complete=(passage.exhausted(now) and (not realtime or runtime.live_complete()))
+                    if passage else runtime.live_complete())
                     if not online or online.recognition_allowed else None)
                 if online:
                     online.outcome(result.take_outcome(),scale.tracker,now)
+                    if passage and args.save_failed_clips and online.state == 'scan':
+                        passage.save_debug(args.debug_dir,online.last_scan_reason,scale.tracker,offset)
                     if not online.recognition_allowed:
                         runtime.stop_live()
                 if message:

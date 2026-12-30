@@ -178,10 +178,11 @@ class Interaction:
 
 class FinalOnline:
     def __init__(self, config, names, offset, *, actor=None, scanner=None, anomaly=None,
-                 log=print, clock=time.monotonic):
+                 log=print, clock=time.monotonic, buzzer=None):
         validate_mapping(config.mapping,names)
         self.config,self.names,self.offset = config,list(names),offset
         self.log,self.clock = log,clock
+        self.buzzer = buzzer
         self.actor = actor or BackendActor(config)
         self.scanner = scanner or Scanner(config)
         self.scanner.start()
@@ -399,10 +400,24 @@ class FinalOnline:
         self.placement.reset()
         self.decision = self.guard = None
         self.state = 'scan'
+        self.last_scan_reason = reason
         self.status = ('CHỜ GM65 | lấy món ra quét rồi đặt lại' if proof.direction == 'add' else
                        'CHỜ GM65 | quét món lấy ra và giữ ngoài giỏ')
+        self.status += ' | Không có mã: khôi phục giỏ, bỏ tay khỏi ToF rồi bấm C'
         self._alarm(reason)
-        self.log(f'V3 FINAL | {self.status} | {vietnamese_reason(reason)}')
+        explanation = vietnamese_reason(reason)
+        if explanation == 'Chưa đủ điều kiện xác nhận; giỏ chưa cập nhật.':
+            # LocalResult already supplies a precise Vietnamese reason. The
+            # legacy V2 code lookup used to replace it with a generic message.
+            explanation = reason if not reason.isascii() else explanation+f' ({reason})'
+        self.log(f'V3 FINAL | {self.status} | {explanation}')
+        matches = [(code, p) for code, p in self.catalog.items() if p['class'] == proof.label]
+        sql = ', '.join(f"{p['class']}:{p.get('expected_weight_g')} +/- {p.get('weight_tolerance_g')} g"
+                        for _, p in matches) or 'không có nhãn duy nhất để đối chiếu'
+        stock = ', '.join(str(lease.cart_before[code]) for code, _ in matches) or '?'
+        self.log(f'V3 FINAL DIAG | #{lease.number} | reason={reason} | '
+                 f'AI={proof.label or "chưa rõ"} conf={proof.confidence:.3f} | '
+                 f'delta={proof.delta_g:+.1f} g | SQL={sql} | cart_before={stock}')
         if proof.direction == 'add':
             self.scanner.begin_transaction()  # Old ADD scans cannot satisfy lift/scan/return.
 
@@ -415,6 +430,7 @@ class FinalOnline:
             self.status = 'GM65 đã nhận mã | chờ cân ổn định, vị trí và ToF CLEAR'
         else:
             self.status = 'CHỜ GM65 | '+vietnamese_reason(coordinator.notice or 'scan_unknown_barcode')
+            self.status += ' | Không có mã hợp lệ: khôi phục giỏ rồi bấm C'
         self.log('V3 FINAL | '+self.status)
 
     def _proof_ok(self, tracker, now, clear, healthy, camera_epochs):
@@ -503,6 +519,11 @@ class FinalOnline:
                     self.log(f"V3 FINAL ACK | {'ĐÃ THÊM' if self.decision.action == 'add' else 'ĐÃ XÓA'}: "
                              f"{self.decision.label} | {self.decision.delta_weight_g:+.1f} g | "
                              f"session {self.lease.session} | event {self.decision.event_id}")
+                    if self.buzzer is not None:
+                        try:
+                            self.buzzer.notify(self.lease.session, self.decision.event_id)
+                        except Exception as exc:
+                            self.log(f'V3 CÒI | không phát được tiếng: {exc}')
                 self.expected_raw = self.proof.after_raw if self.proof else None
                 self.expected_epoch = tracker.valid_since
                 if self.interrupted:
@@ -651,19 +672,35 @@ class FinalOnline:
         plateau = tracker.current(now)
         matched = (plateau is not None and target is not None
                    and abs((plateau.raw-target)/tracker.factor) <= 10.)
-        if not healthy or not clear or not (matched or self._physical_cart_matches(tracker,now)):
-            self.log('V3 FINAL C | Khôi phục giỏ vật lý theo giỏ server, chờ cân ổn định và bỏ tay khỏi ToF')
+        # A broad SQL cart tolerance must not hide an unregistered extra item
+        # when the last acknowledged physical baseline is available.
+        restored = matched if target is not None else self._physical_cart_matches(tracker,now)
+        if not healthy or not clear or plateau is None or not restored:
+            if not healthy:
+                reason = 'Cảm biến chưa sẵn sàng; chưa hủy lượt'
+            elif not clear:
+                reason = 'Bỏ tay và vật khỏi vùng ToF, chờ CLEAR rồi bấm C'
+            elif plateau is None:
+                reason = 'Chờ cân ổn định rồi bấm C'
+            else:
+                reason = 'Lấy món chưa xác nhận ra, khôi phục đúng giỏ đã ghi nhận rồi bấm C'
+            self.status = 'CHƯA HỦY | '+reason
+            self.log('V3 FINAL C | '+reason)
             return False
         self.generation += 1
         if self.guard:
             self.guard.refresh(False,now)
         self.lease = self.proof = self.decision = self.guard = None
         self.scan_coordinator = None
+        self.early_scan = None
+        self.placement.reset()
+        self.scanner.begin_transaction()
         self.expected_raw,self.expected_epoch = plateau.raw,tracker.valid_since
         self.interrupted = False
         self.reset_recognition = True
         self._alarm('manual_cancel')
-        self.state,self.status = 'release','Đã hủy lượt chưa gửi | chờ frontend mở khóa'
+        self.state,self.status = 'release','Đã hủy lượt lỗi; giỏ không đổi | chờ mở khóa'
+        self.log('V3 FINAL C | Đã hủy lượt lỗi sau khi khôi phục giỏ | không thêm/xóa sản phẩm')
         return True
 
     @contextmanager

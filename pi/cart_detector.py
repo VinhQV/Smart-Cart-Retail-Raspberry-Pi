@@ -3,7 +3,6 @@ import cv2
 import hashlib
 from pathlib import Path
 import numpy as np
-from ai_edge_litert.interpreter import Interpreter
 from model_contract import check_metadata, encode_input, decode_output, prediction_rows
 from product_labels import CLASS_NAMES_10 as CLASS_NAMES
 from image_utils import letterbox, xywh_to_xyxy, class_aware_nms
@@ -11,6 +10,8 @@ from image_utils import letterbox, xywh_to_xyxy, class_aware_nms
 
 class ProductDetector:
     def __init__(self, model_path, threads, conf_threshold, iou_threshold, class_names=None):
+        from ai_edge_litert.interpreter import Interpreter
+
         self.class_names = list(class_names or CLASS_NAMES)
         self.metadata = check_metadata(model_path, self.class_names)
         self.conf_threshold = conf_threshold

@@ -1,6 +1,7 @@
 # V3 Final trên GitHub
 
-Nhánh: `v3-final`. Build: `integrated_final_latency_20261015`.
+Nhánh: `v3-final`. Build: `final_realtime_20261030`.
+Thay `https://backend.example.com` trong các ví dụ bằng URL máy chủ của bạn.
 Gồm firmware V3, các module V2 dùng chung, model mới và model đối chiếu,
 backend nguồn, kiểm thử, tài liệu và kết quả kiểm chứng model.
 
@@ -46,15 +47,15 @@ python3 -B -m unittest discover -s tests -p 'test_*.py'
 python3 -c "from pathlib import Path; Path('pi/hx711_calibration.json').unlink()"
 ```
 
-Bản nguồn đã qua 670 kiểm thử. Kết quả lưu tại
-`output/v3_final_latency_verified_tests.txt`; đây không phải số đo độ chính xác
+Bản nguồn đã qua 726 kiểm thử. Kết quả tóm tắt lưu tại
+`output/v3_realtime_verified_tests.txt`; đây không phải số đo độ chính xác
 hay tốc độ trên Pi/frontend thật. Chi tiết firmware: [V3 Final](V3_FINAL.md).
 
 Tạo lại ZIP từ snapshot hiện tại:
 
 ```bash
-python3 tools/build_v3_final.py --output output/v3_final_latency_20261015.zip --validation output/v3_final_latency_verified_tests.txt --build-name integrated_final_latency_20261015
-python3 tools/verify_v3_final.py output/v3_final_latency_20261015.zip
+python3 tools/build_v3_final.py --output output/v3_final_realtime_20261030.zip --validation output/v3_realtime_verified_tests.txt --build-name final_realtime_20261030
+python3 tools/verify_v3_final.py output/v3_final_realtime_20261030.zip
 ```
 
 Backend trong repo là mã nguồn tích hợp; push GitHub không tự triển khai

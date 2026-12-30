@@ -3,9 +3,22 @@
 Mã V3 hiện hành nằm trên nhánh **`v3-final`**. Xem
 [cài đặt từ GitHub và tạo gói triển khai](docs/V3_GITHUB.md).
 
+## Cập nhật 30/10/2026
+
+Bản `final_realtime_20261030` giữ hai camera, ba ToF, cân HX711 và GM65.
+AI loại kết quả đến muộn của lượt trước. Khi máy chủ xác nhận thêm hoặc
+xóa món, Pi phát [tiếng báo](v3/BUZZER.md). Dùng `--no-buzzer` để tắt.
+Nhân viên có thể [hủy lượt chưa xác nhận](v3/CANCEL_UNKNOWN_ITEM.md)
+bằng phím `C` sau khi lấy món ra và chờ cân ổn định.
+
+- [Pin Waveshare UPS HAT 2S](v3/UPS_BATTERY.md) được theo dõi khi bật `--ups-battery`.
+- [Xem log giao dịch](docs/V3_READABLE_LOG.md) và [ghi dữ liệu kiểm thử](docs/V3_RESEARCH_PROTOCOL.md).
+- [Thay đổi xử lý ảnh theo lượt](docs/V3_REALTIME_FIX_20261021.md).
+
+## Lịch sử tích hợp
+
 **Cập nhật độ trễ 15/10/2026:** V3 Final đọc catalog và giỏ đồng thời trước
 GET kiểm phiên, thêm log `V3 FINAL LATENCY` tách bằng chứng/GET/POST.
-Gói mới: `output/v3_final_latency_20261015.zip`.
 [Đo độ trễ và cập nhật Pi](docs/V3_FINAL.md#đo-độ-trễ-addremove--cập-nhật-15102026).
 
 **Model mới 14/10/2026 đã được chuyển và chọn mặc định:**

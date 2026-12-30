@@ -17,6 +17,32 @@ FRAME = np.zeros((480, 640, 3), np.uint8)
 
 
 class LocalResultTest(unittest.TestCase):
+    def test_exhausted_recovery_releases_unknown_item_without_fixed_eight_second_wait(self):
+        result, tracker = self.prepare()
+        result.recovery_grace = .5
+        result.clear(10.8)
+        self.assertIsNotNone(result.tick(tracker, 11.41, True, recovery_complete=True))
+        outcome = result.take_outcome()
+        self.assertFalse(outcome.identified)
+        self.assertEqual(outcome.direction, 'add')
+        self.assertEqual(result.confirmed_actions, {'add': 0, 'remove': 0})
+
+    def test_exhaustion_does_not_cut_short_pending_ai_or_blocked_tof(self):
+        for complete, clear in ((False, True), (True, False)):
+            result, tracker = self.prepare()
+            result.recovery_grace = .5
+            result.clear(10.8)
+            self.assertIsNone(result.tick(tracker, 11.41, clear, recovery_complete=complete))
+            self.assertIsNotNone(result.event)
+
+    def test_exhaustion_does_not_close_before_delayed_product_lands(self):
+        result, tracker = self.prepare(0.)
+        result.recovery_grace = .5
+        result.clear(10.8)
+        self.observe(result, 'cart', score=.6)
+        self.assertIsNone(result.tick(tracker, 11.41, True, recovery_complete=True))
+        self.assertIsNotNone(result.event)
+
     def test_confirmed_action_counts_increment_once_and_exclude_unconfirmed_turns(self):
         for delta,direction in ((39.1,'add'),(-39.1,'remove')):
             result,tracker = self.prepare(delta)

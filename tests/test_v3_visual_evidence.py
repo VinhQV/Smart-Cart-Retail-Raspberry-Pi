@@ -27,6 +27,34 @@ def scene():
 
 
 class VisualEvidenceTest(unittest.TestCase):
+    def test_live_does_not_replace_clear_package_with_severely_blurred_new_view(self):
+        import cv2
+        base, product = scene()
+        frames = [FramePacket(1, 9.7, base), FramePacket(2, 10.1, product),
+                  FramePacket(3, 10.7, cv2.GaussianBlur(product, (15, 15), 3.))]
+        camera = SimpleNamespace(window=lambda start, end: [p for p in frames if start <= p.stamp <= end])
+        picker = LiveFramePicker(); picker.reset(10.)
+        self.assertIs(picker.choose('cart', camera, frames[-1]), frames[1])
+
+    def test_live_prefers_fresh_visible_product_over_old_sharper_product(self):
+        import cv2
+        base, product = scene()
+        frames = [FramePacket(1, 9.7, base), FramePacket(2, 10.1, product),
+                  FramePacket(3, 10.7, cv2.GaussianBlur(product, (3, 3), .5))]
+        camera = SimpleNamespace(window=lambda start, end: [p for p in frames if start <= p.stamp <= end])
+        picker = LiveFramePicker(); picker.reset(10.)
+        self.assertIs(picker.choose('cart', camera, frames[-1]), frames[-1])
+
+    def test_live_quality_work_is_bounded_to_six_frames_per_pick(self):
+        base, product = scene()
+        before = FramePacket(0, 9.7, base)
+        frames = [FramePacket(i, 10.+i/30., product.copy()) for i in range(25)]
+        camera = SimpleNamespace(window=lambda start, end: [p for p in frames if start <= p.stamp <= end])
+        picker = LiveFramePicker(); picker.reset(10., {'cart': before})
+        with patch('live_frames.quality_from_gray', wraps=__import__('live_frames').quality_from_gray) as quality:
+            picker.choose('cart', camera, frames[-1])
+        self.assertLessEqual(quality.call_count, 6)
+
     def test_tiny_sharp_noise_does_not_outrank_visible_package(self):
         base,product = scene()
         noise = base.copy()

@@ -29,6 +29,9 @@ def arguments(argv=None):
     parser.add_argument('--dedupe-seconds',type=float,default=2.)
     parser.add_argument('--catalog-refresh-seconds',type=float,default=30.)
     parser.add_argument('--technical-log',action='store_true')
+    parser.add_argument('--no-buzzer', action='store_true', help='Disable transaction confirmation beep')
+    parser.add_argument('--buzzer-gpio', type=int, default=11, help='Active-high buzzer BCM pin (default 11, physical 23)')
+    parser.add_argument('--buzzer-seconds', type=float, default=.12, help='One confirmation pulse duration')
     parser.add_argument("--cam0-buffers", type=int, default=4)
     parser.add_argument("--cam2-buffers", type=int, default=4)
     parser.add_argument("--live-tail-seconds", type=float, default=.45)
@@ -45,6 +48,10 @@ def arguments(argv=None):
         parser.error("V3 uses --model and --cam0-buffers/--cam2-buffers")
     from offline import arguments as offline_arguments
     engine = offline_arguments(remaining,args)
+    if not args.no_buzzer and (not 0 <= args.buzzer_gpio <= 27
+            or args.buzzer_gpio in (2, 3, *engine.tof_xshut_gpios)
+            or not .02 <= args.buzzer_seconds <= 1):
+        parser.error('Invalid buzzer settings or GPIO conflicts with I2C/ToF')
     if args.backend_url:
         from urllib.parse import urlsplit
         from model_labels import load_model_labels
